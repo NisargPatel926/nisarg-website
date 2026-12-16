@@ -114,11 +114,6 @@ const STARTUP_LINES = [
     Optimist · Lifelong Learner · Always Asking Questions
   </div>,
   <div key="links" className="forest-links">
-    <span className="forest-links-label">Featured</span>
-    {PROJECTS.map((p) => (
-      <ExtLink key={p.name} href={p.url}>{p.name} ↗</ExtLink>
-    ))}
-    <span className="forest-links-sep" aria-hidden="true" />
     <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
   </div>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
