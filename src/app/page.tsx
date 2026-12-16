@@ -169,26 +169,34 @@ function TerminalLine({ children, color = COLOR_TEXT }: { children: React.ReactN
   return <div style={{ color }}>{children}</div>;
 }
 
+/** Name, tagline and section buttons; they sit above the terminal and never scroll away. */
+function Header() {
+  return (
+    <header className="forest-header">
+      <div className="forest-title">
+        Nisarg Patel
+      </div>
+      <div className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
+        Optimist · Lifelong Learner · Always Asking Questions
+      </div>
+      <nav className="forest-nav" aria-label="Sections">
+        <div className="forest-nav-cmds">
+          {NAV_COMMANDS.map(([cmd, label]) => (
+            <Cmd key={cmd} cmd={cmd} className="forest-nav-btn">
+              {label}
+            </Cmd>
+          ))}
+        </div>
+        <div className="forest-links">
+          <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
+          <ExtLink href={LINKEDIN_URL}>LinkedIn ↗</ExtLink>
+        </div>
+      </nav>
+    </header>
+  );
+}
+
 const STARTUP_LINES = [
-  <div key="startup" className="forest-title">
-    Nisarg Patel
-  </div>,
-  <div key="subheader" className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
-    Optimist · Lifelong Learner · Always Asking Questions
-  </div>,
-  <nav key="nav" className="forest-nav" aria-label="Sections">
-    <div className="forest-nav-cmds">
-      {NAV_COMMANDS.map(([cmd, label]) => (
-        <Cmd key={cmd} cmd={cmd} className="forest-nav-btn">
-          {label}
-        </Cmd>
-      ))}
-    </div>
-    <div className="forest-links">
-      <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
-      <ExtLink href={LINKEDIN_URL}>LinkedIn ↗</ExtLink>
-    </div>
-  </nav>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
     Pick a section above, or type <Cmd cmd="help" /> to see every command.
   </TerminalLine>
@@ -221,11 +229,10 @@ export default function Home() {
     if (!out) return;
     if (anchorNext.current) {
       anchorNext.current = false;
-      // the echoed command is the second-to-last line; keep it just below the sticky nav
+      // the echoed command is the second-to-last line
       const echo = out.lastElementChild?.previousElementSibling as HTMLElement | null;
-      const nav = out.querySelector<HTMLElement>(".forest-nav");
       if (echo) {
-        out.scrollTop += echo.getBoundingClientRect().top - out.getBoundingClientRect().top - (nav?.offsetHeight ?? 0);
+        out.scrollTop += echo.getBoundingClientRect().top - out.getBoundingClientRect().top - 8;
         return;
       }
     }
@@ -475,12 +482,14 @@ export default function Home() {
           if (!window.getSelection()?.toString()) inputRef.current?.focus({ preventScroll: true });
         }}
       >
+        <RunCommand.Provider value={runFromUI}>
+          <Header />
         <div
           ref={outputRef}
-          className={`forest-scroll ${wide ? "h-[76vh]" : "h-[60vh]"} overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2`}
+          className={`forest-scroll relative ${wide ? "h-[50vh] sm:h-[60vh]" : "h-[42vh]"} overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2`}
           style={{ color: COLOR_TEXT }}
         >
-          <RunCommand.Provider value={runFromUI}>{lines}</RunCommand.Provider>
+          {lines}
         </div>
         <form onSubmit={handleSubmit} className="forest-prompt flex items-center gap-3 pt-3">
           <span style={{ color: COLOR_ACCENT }} className="font-mono">$</span>
@@ -496,6 +505,7 @@ export default function Home() {
             aria-label="Terminal input"
           />
         </form>
+        </RunCommand.Provider>
       </section>
     </main>
   );

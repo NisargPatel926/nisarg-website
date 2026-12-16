@@ -70,6 +70,9 @@ body {
 }
 
 .forest-scroll {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(180deg, transparent 0, #000 14px);
+  padding-top: 6px;
   scrollbar-width: thin;
   scrollbar-color: rgba(214, 236, 200, 0.25) transparent;
 }
@@ -134,24 +137,16 @@ body {
   white-space: normal;
 }
 
-/* Section buttons under the name; they stay pinned to the top of the terminal as it scrolls. */
+/* Name, tagline and section buttons sit above the terminal output and never scroll away. */
+.forest-header {
+  padding-bottom: 0.9rem;
+}
 .forest-nav {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.6rem 1.2rem;
-  margin: -0.4rem -0.25rem 1.2rem;
-  padding: 0.55rem 0.25rem;
-  white-space: normal;
-  background: linear-gradient(180deg, rgba(10, 28, 22, 0.97), rgba(10, 28, 22, 0.93));
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(214, 236, 200, 0.1);
-  border-radius: 10px;
 }
 .forest-nav-cmds {
   display: flex;
