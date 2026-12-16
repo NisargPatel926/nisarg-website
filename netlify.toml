@@ -1,0 +1,9 @@
+# Netlify picks this up automatically when the repo is connected.
+[build]
+  command = "npm run build"
+  publish = "out"
+
+[build.environment]
+  # Serve from the site root (GitHub Pages builds keep the /nisarg-website prefix).
+  BASE_PATH = ""
+  NODE_VERSION = "20"
