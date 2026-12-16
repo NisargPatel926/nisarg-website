@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import React from "react";
 import ForestBackground from "@/components/forest/ForestBackground";
+import ExperienceExplorer, { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
 
 const COLOR_PRIMARY = "#a9d18e"; // moss — echoed commands
 const COLOR_ACCENT = "#e8c77a"; // sunlight gold — prompts & highlights
@@ -93,7 +94,7 @@ const resume = {
     '',
     'I’m passionate about building anything and all from the ground up, and solving strategic problems through data and AI. I’m eager to learn about and become further involved in this little segment of world history marked by rapid technological transformation :)'
   ],
-  help: `Available commands:\nabout, experience, projects, impact, education, skills, github, ideas, contact, clear, help`
+  help: `Available commands:\nabout, experience, resume, projects, education, skills, ideas, contact, clear, help\n\nexperience opens a visual tour of my work. Jump to a project with experience gateway, experience models, experience monitoring or experience seastraws. resume prints it as plain text.`
 };
 
 // Blog/ideas section (simple in-memory for now)
@@ -135,11 +136,25 @@ export default function Home() {
   const [blogEntries, setBlogEntries] = useState(BLOG_ENTRIES);
   const [blogMode, setBlogMode] = useState<false | 'password' | 'entry'>(false);
   const [newBlog, setNewBlog] = useState({ title: '', content: '' });
+  // The visual experience explorer needs a wider, taller terminal.
+  const [wide, setWide] = useState(false);
+  // When set, the next output is scrolled to its start (tall output) instead of the bottom.
+  const anchorNext = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
     const out = outputRef.current;
-    if (out) out.scrollTop = out.scrollHeight;
+    if (!out) return;
+    if (anchorNext.current) {
+      anchorNext.current = false;
+      // the echoed command is the second-to-last line
+      const echo = out.lastElementChild?.previousElementSibling as HTMLElement | null;
+      if (echo) {
+        out.scrollTop += echo.getBoundingClientRect().top - out.getBoundingClientRect().top - 8;
+        return;
+      }
+    }
+    out.scrollTop = out.scrollHeight;
   }, [lines]);
 
   // Leading spaces indent a line; "• " bullets get a hanging indent so wrapped text lines up.
@@ -270,7 +285,17 @@ export default function Home() {
     if (lower === "help") output = resume.help;
     else if (lower === "about") output = renderLines(resume.about);
     else if (lower === "education") output = renderLines(resume.education);
-    else if (lower === "experience") output = renderLines(resume.experience);
+    else if (lower === "experience" || lower.startsWith("experience ")) {
+      const topic = lower.slice("experience".length).trim();
+      if (topic && !EXPERIENCE_TOPICS.includes(topic)) {
+        output = `Unknown topic: ${topic}\nTry one of: ${EXPERIENCE_TOPICS.join(", ")}`;
+      } else {
+        setWide(true);
+        anchorNext.current = true;
+        output = <ExperienceExplorer initial={topic || undefined} onCommand={(c) => commandRef.current(c)} />;
+      }
+    }
+    else if (lower === "resume") output = renderLines(resume.experience);
     else if (lower === "skills") output = renderLines(resume.skills);
     else if (lower === "impact") output = renderLines(resume.impact);
     else if (lower === "projects")
@@ -301,6 +326,7 @@ export default function Home() {
       setLines(STARTUP_LINES);
       setContactMode(false);
       setContactEmail("");
+      setWide(false);
       return;
     } else if (command) output = `Command not found: ${command}`;
     if (output)
@@ -313,6 +339,10 @@ export default function Home() {
       ]);
   };
 
+  // Lets the explorer run commands (e.g. "resume") with the latest state.
+  const commandRef = useRef(handleCommand);
+  commandRef.current = handleCommand;
+
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!input.trim()) return;
@@ -324,14 +354,14 @@ export default function Home() {
     <main className="relative min-h-screen flex items-center justify-center px-4 py-10 overflow-hidden">
       <ForestBackground />
       <section
-        className="forest-glass relative z-10 w-full max-w-3xl rounded-2xl p-5 sm:p-8"
+        className={`forest-glass relative z-10 w-full rounded-2xl p-5 sm:p-8 transition-[max-width] duration-500 ${wide ? "max-w-6xl" : "max-w-3xl"}`}
         onClick={() => {
           if (!window.getSelection()?.toString()) inputRef.current?.focus({ preventScroll: true });
         }}
       >
         <div
           ref={outputRef}
-          className="forest-scroll h-[60vh] overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2"
+          className={`forest-scroll ${wide ? "h-[76vh]" : "h-[60vh]"} overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2`}
           style={{ color: COLOR_TEXT }}
         >
           {lines}
