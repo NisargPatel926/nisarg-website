@@ -11,6 +11,7 @@ const COLOR_TEXT = "#e9efe3"; // pale birch
 const COLOR_DIM = "#8fa89b"; // lichen
 
 const GITHUB_URL = "https://github.com/NisargPatel926";
+const LINKEDIN_URL = "https://www.linkedin.com/in/nisarg-rajesh-patel/";
 
 const PROJECTS = [
   {
@@ -94,8 +95,70 @@ const resume = {
     '',
     'I’m passionate about building anything and all from the ground up, and solving strategic problems through data and AI. I’m eager to learn about and become further involved in this little segment of world history marked by rapid technological transformation :)'
   ],
-  help: `Available commands:\nabout, experience, resume, projects, education, skills, ideas, contact, clear, help\n\nexperience opens a visual tour of my work. Jump to a project with experience gateway, experience models, experience monitoring or experience seastraws. resume prints it as plain text.`
 };
+
+// Commands listed by `help`, in order.
+const HELP_COMMANDS = ["about", "experience", "resume", "projects", "education", "skills", "ideas", "contact", "clear", "help"];
+// The quick-access buttons under the name.
+const NAV_COMMANDS: [string, string][] = [
+  ["about", "About"],
+  ["experience", "Experience"],
+  ["projects", "Projects"],
+  ["resume", "Resume"],
+  ["contact", "Contact"],
+];
+// Commands a link like /#about or /#experience-gateway may open.
+const HASH_COMMANDS = ["about", "experience", "resume", "projects", "education", "skills", "help"];
+
+/** Runs a terminal command; provided by the page so buttons anywhere in the output can use it. */
+const RunCommand = React.createContext<(cmd: string) => void>(() => {});
+
+/** A command name you can click instead of typing. */
+function Cmd({ cmd, children, className = "forest-cmd" }: { cmd: string; children?: React.ReactNode; className?: string }) {
+  const run = React.useContext(RunCommand);
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={(e) => {
+        e.stopPropagation();
+        run(cmd);
+      }}
+    >
+      {children ?? cmd}
+    </button>
+  );
+}
+
+const HELP_OUTPUT = (
+  <>
+    <div>Available commands (click one or type it):</div>
+    <div className="forest-cmd-list">
+      {HELP_COMMANDS.map((c) => (
+        <Cmd key={c} cmd={c} />
+      ))}
+    </div>
+    <div style={{ color: COLOR_DIM, marginTop: "0.75rem" }}>
+      <Cmd cmd="experience" /> opens a visual tour of my work. Jump to a project with <Cmd cmd="experience gateway" />,{" "}
+      <Cmd cmd="experience models" />, <Cmd cmd="experience monitoring" /> or <Cmd cmd="experience seastraws" />.{" "}
+      <Cmd cmd="resume" /> prints it as plain text.
+    </div>
+  </>
+);
+
+/** Turns "#experience-gateway" into "experience gateway" when it names a command a link may open. */
+function commandFromHash(hash: string, topics: string[]) {
+  const h = decodeURIComponent(hash.replace(/^#/, "")).trim().toLowerCase();
+  if (HASH_COMMANDS.includes(h)) return h;
+  if (h.startsWith("experience-") && topics.includes(h.slice("experience-".length))) return h.replace("-", " ");
+  return null;
+}
+
+/** Keeps the address bar pointing at what's on screen, without adding history entries. */
+function setHash(cmd?: string) {
+  const url = window.location.pathname + window.location.search + (cmd ? `#${cmd.replace(" ", "-")}` : "");
+  window.history.replaceState(null, "", url);
+}
 
 // Blog/ideas section (simple in-memory for now)
 const BLOG_ENTRIES: { title: string; content: string }[] = [];
@@ -113,11 +176,21 @@ const STARTUP_LINES = [
   <div key="subheader" className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
     Optimist · Lifelong Learner · Always Asking Questions
   </div>,
-  <div key="links" className="forest-links">
-    <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
-  </div>,
+  <nav key="nav" className="forest-nav" aria-label="Sections">
+    <div className="forest-nav-cmds">
+      {NAV_COMMANDS.map(([cmd, label]) => (
+        <Cmd key={cmd} cmd={cmd} className="forest-nav-btn">
+          {label}
+        </Cmd>
+      ))}
+    </div>
+    <div className="forest-links">
+      <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
+      <ExtLink href={LINKEDIN_URL}>LinkedIn ↗</ExtLink>
+    </div>
+  </nav>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
-    Type <span style={{ color: COLOR_ACCENT }}>help</span> to get started.
+    Pick a section above, or type <Cmd cmd="help" /> to see every command.
   </TerminalLine>
 ];
 
@@ -135,22 +208,44 @@ export default function Home() {
   const [wide, setWide] = useState(false);
   // When set, the next output is scrolled to its start (tall output) instead of the bottom.
   const anchorNext = useRef(false);
+  // Clicked commands don't focus the prompt, so phones don't pop up a keyboard.
+  const focusNext = useRef(true);
+  // Lets buttons, links and the explorer run commands with the latest state.
+  const commandRef = useRef<(cmd: string, fromUI?: boolean) => void>(() => {});
+  const runFromUI = React.useCallback((cmd: string) => commandRef.current(cmd, true), []);
 
   useEffect(() => {
-    inputRef.current?.focus({ preventScroll: true });
+    if (focusNext.current) inputRef.current?.focus({ preventScroll: true });
+    focusNext.current = true;
     const out = outputRef.current;
     if (!out) return;
     if (anchorNext.current) {
       anchorNext.current = false;
-      // the echoed command is the second-to-last line
+      // the echoed command is the second-to-last line; keep it just below the sticky nav
       const echo = out.lastElementChild?.previousElementSibling as HTMLElement | null;
+      const nav = out.querySelector<HTMLElement>(".forest-nav");
       if (echo) {
-        out.scrollTop += echo.getBoundingClientRect().top - out.getBoundingClientRect().top - 8;
+        out.scrollTop += echo.getBoundingClientRect().top - out.getBoundingClientRect().top - (nav?.offsetHeight ?? 0);
         return;
       }
     }
     out.scrollTop = out.scrollHeight;
   }, [lines]);
+
+  const openedFromHash = useRef(false);
+  // Open the section a link points at (e.g. /#about, /#experience-gateway), on load and when the hash changes.
+  useEffect(() => {
+    const open = () => {
+      const cmd = commandFromHash(window.location.hash, EXPERIENCE_TOPICS);
+      if (cmd) commandRef.current(cmd, true);
+    };
+    if (!openedFromHash.current) {
+      openedFromHash.current = true;
+      open();
+    }
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, []);
 
   // Leading spaces indent a line; "• " bullets get a hanging indent so wrapped text lines up.
   const renderLines = (lines: string[]) =>
@@ -165,11 +260,19 @@ export default function Home() {
       );
     });
 
-  const handleCommand = (cmd: string) => {
+  const handleCommand = (cmd: string, fromUI = false) => {
     let output: string | string[] | React.ReactNode | undefined = undefined;
     const command = cmd.trim();
+    // A clicked command leaves any half-finished contact or ideas prompt.
+    if (fromUI && (contactMode || blogMode)) {
+      setContactMode(false);
+      setContactEmail("");
+      setBlogMode(false);
+    }
+    focusNext.current = !fromUI || command.toLowerCase() === "contact";
+    if (fromUI) anchorNext.current = true;
     // Blog/ideas admin flow
-    if (blogMode === 'password') {
+    if (!fromUI && blogMode === 'password') {
       if (command === BLOG_ADMIN_PASSWORD) {
         setLines(prev => [
           ...prev,
@@ -194,7 +297,7 @@ export default function Home() {
         return;
       }
     }
-    if (blogMode === 'entry') {
+    if (!fromUI && blogMode === 'entry') {
       if (command.toLowerCase() === 'cancel') {
         setLines(prev => [
           ...prev,
@@ -245,7 +348,7 @@ export default function Home() {
       setBlogMode('password');
       return;
     }
-    if (contactMode === 'email') {
+    if (!fromUI && contactMode === 'email') {
       setContactEmail(command);
       setLines(prev => [
         ...prev,
@@ -259,7 +362,7 @@ export default function Home() {
       setContactMode('message');
       return;
     }
-    if (contactMode === 'message') {
+    if (!fromUI && contactMode === 'message') {
       // Send email via mailto with user email and message
       const mailto = `mailto:nisarg.r.patel98@gmail.com?subject=Contact%20from%20Terminal&body=From:%20${encodeURIComponent(contactEmail)}%0A%0A${encodeURIComponent(command)}`;
       window.open(mailto, '_blank');
@@ -269,7 +372,7 @@ export default function Home() {
           <span className="font-mono">$ {cmd}</span>
         </TerminalLine>,
         <TerminalLine key={prev.length + "contact-confirm"} color={COLOR_ACCENT}>
-          Message sent! Your email client should have opened.<br/>Type <span style={{ color: COLOR_ACCENT }}>help</span> for more commands.
+          Message sent! Your email client should have opened.<br/>Type <Cmd cmd="help" /> for more commands.
         </TerminalLine>
       ]);
       setContactMode(false);
@@ -277,17 +380,31 @@ export default function Home() {
       return;
     }
     const lower = command.toLowerCase();
-    if (lower === "help") output = resume.help;
+    if (HASH_COMMANDS.includes(lower) || lower.startsWith("experience ")) setHash(lower);
+    if (lower === "help") output = HELP_OUTPUT;
     else if (lower === "about") output = renderLines(resume.about);
     else if (lower === "education") output = renderLines(resume.education);
     else if (lower === "experience" || lower.startsWith("experience ")) {
       const topic = lower.slice("experience".length).trim();
       if (topic && !EXPERIENCE_TOPICS.includes(topic)) {
-        output = `Unknown topic: ${topic}\nTry one of: ${EXPERIENCE_TOPICS.join(", ")}`;
+        output = (
+          <>
+            Unknown topic: {topic}
+            {"\n"}Try one of:{" "}
+            {EXPERIENCE_TOPICS.map((t, i) => (
+              <React.Fragment key={t}>
+                {i > 0 && ", "}
+                <Cmd cmd={`experience ${t}`}>{t}</Cmd>
+              </React.Fragment>
+            ))}
+          </>
+        );
       } else {
         setWide(true);
         anchorNext.current = true;
-        output = <ExperienceExplorer initial={topic || undefined} onCommand={(c) => commandRef.current(c)} />;
+        output = (
+          <ExperienceExplorer initial={topic || undefined} onCommand={runFromUI} onNavigate={(id) => setHash(`experience ${id}`)} />
+        );
       }
     }
     else if (lower === "resume") output = renderLines(resume.experience);
@@ -322,8 +439,14 @@ export default function Home() {
       setContactMode(false);
       setContactEmail("");
       setWide(false);
+      setHash();
       return;
-    } else if (command) output = `Command not found: ${command}`;
+    } else if (command)
+      output = (
+        <>
+          Command not found: {command}. Try <Cmd cmd="help" />.
+        </>
+      );
     if (output)
       setLines((prev) => [
         ...prev,
@@ -334,8 +457,6 @@ export default function Home() {
       ]);
   };
 
-  // Lets the explorer run commands (e.g. "resume") with the latest state.
-  const commandRef = useRef(handleCommand);
   commandRef.current = handleCommand;
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -359,7 +480,7 @@ export default function Home() {
           className={`forest-scroll ${wide ? "h-[76vh]" : "h-[60vh]"} overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2`}
           style={{ color: COLOR_TEXT }}
         >
-          {lines}
+          <RunCommand.Provider value={runFromUI}>{lines}</RunCommand.Provider>
         </div>
         <form onSubmit={handleSubmit} className="forest-prompt flex items-center gap-3 pt-3">
           <span style={{ color: COLOR_ACCENT }} className="font-mono">$</span>
