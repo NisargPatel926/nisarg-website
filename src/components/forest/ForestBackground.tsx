@@ -54,7 +54,7 @@ export default function ForestBackground() {
       <button
         type="button"
         onClick={toggleSound}
-        className="forest-sound fixed bottom-4 right-4 z-20"
+        className="forest-sound fixed bottom-4 left-4 z-20"
         aria-pressed={sound}
         aria-label={sound ? "Mute forest sounds" : "Play forest sounds"}
         title={sound ? "Mute forest sounds" : "Play forest sounds"}
