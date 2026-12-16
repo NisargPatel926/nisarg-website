@@ -201,17 +201,34 @@ function locate(topic?: string) {
   return { ci: 0, ri: 1, pi: 0 };
 }
 
-export default function ExperienceExplorer({ initial, onCommand }: { initial?: string; onCommand?: (cmd: string) => void }) {
+export default function ExperienceExplorer({
+  initial,
+  onCommand,
+  onNavigate,
+}: {
+  initial?: string;
+  onCommand?: (cmd: string) => void;
+  /** Called with the project id whenever the reader picks another view. */
+  onNavigate?: (projectId: string) => void;
+}) {
   const start = locate(initial);
   const [ci, setCi] = useState(start.ci);
   const [ri, setRi] = useState(start.ri);
   const [pi, setPi] = useState(start.pi);
   const contentRef = useRef<HTMLDivElement>(null);
+  const rolesRef = useRef<HTMLDivElement>(null);
   const first = useRef(true);
 
   const cat = CATEGORIES[ci];
   const role = cat.roles[ri];
   const project = role.projects[pi];
+
+  // On phones the roles are a swipeable strip: keep the chosen one in view.
+  useEffect(() => {
+    const strip = rolesRef.current;
+    const active = strip?.querySelector<HTMLElement>(".xp-role.is-active");
+    if (strip && active && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = active.offsetLeft - 4;
+  }, [ci, ri]);
 
   useEffect(() => {
     if (first.current) {
@@ -220,6 +237,8 @@ export default function ExperienceExplorer({ initial, onCommand }: { initial?: s
     }
     // keep the newly chosen view in sight inside the terminal's scroll area
     contentRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    onNavigate?.(CATEGORIES[ci].roles[ri].projects[pi].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ci, ri, pi]);
 
   const pickCategory = (i: number) => {
@@ -248,7 +267,7 @@ export default function ExperienceExplorer({ initial, onCommand }: { initial?: s
         )}
       </div>
 
-      <div className="xp-roles" role="tablist" aria-label="Roles">
+      <div className="xp-roles" role="tablist" aria-label="Roles" ref={rolesRef}>
         {cat.roles.map((r, i) => (
           <button key={r.id} type="button" role="tab" aria-selected={i === ri} className={`xp-role ${i === ri ? "is-active" : ""}`} onClick={() => pickRole(i)}>
             <span className="xp-role-org">{r.org}</span>
@@ -284,8 +303,15 @@ export default function ExperienceExplorer({ initial, onCommand }: { initial?: s
       </div>
 
       <div className="xp-hint">
-        Jump straight in: <code>experience gateway</code>, <code>experience models</code>, <code>experience monitoring</code>,{" "}
-        <code>experience seastraws</code> · <code>resume</code> for plain text
+        The address bar follows along, so you can share a link straight to any project.
+        {onCommand && (
+          <>
+            {" "}Prefer plain text?{" "}
+            <button type="button" className="xp-textbtn" onClick={() => onCommand("resume")}>
+              resume
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
