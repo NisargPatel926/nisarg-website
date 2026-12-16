@@ -9,39 +9,91 @@ const COLOR_ACCENT = "#e8c77a"; // sunlight gold — prompts & highlights
 const COLOR_TEXT = "#e9efe3"; // pale birch
 const COLOR_DIM = "#8fa89b"; // lichen
 
+const GITHUB_URL = "https://github.com/NisargPatel926";
+
+const PROJECTS = [
+  {
+    name: "Civic Search",
+    url: "https://github.com/NisargPatel926/civic-search",
+    blurb:
+      "Pick the issues you care about and drop in your address to get one page: the reporting to read, bills moving at every level of government, laws already on the books, and the people you can call — all drawn as a relationship map.",
+  },
+  {
+    name: "AO Community Closet",
+    url: "https://ao-community-closet.netlify.app/",
+    blurb:
+      "A small lending marketplace for a friend group: people list clothes and other things with photos, and friends borrow them by adding to a cart and checking out.",
+  },
+];
+
+function ExtLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a className="forest-link" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
 const resume = {
   education: [
-    'Columbia University',
-    '  - Masters of Science in Applied Analytics (May 2024)',
-    'New York University, Leonard N. Stern School of Business',
-    '  - Bachelor of Science, Finance & Data Science (Dec 2019)'
+    'Columbia University — New York, NY',
+    '  • Master of Science in Applied Analytics (May 2024)',
+    '',
+    'New York University, Leonard N. Stern School of Business — New York, NY',
+    '  • B.S., Concentrations in Finance and Data Science (Dec 2019)'
   ],
   experience: [
-    'IBM',
-    '  Senior Product Manager, watsonx.ai Foundation Models (May 2024 – Present): Led product strategy, model launches, and AI gateway development for watsonx.ai.',
+    'IBM — New York, NY',
     '',
-    '  Business Operations & Strategy Manager (Apr 2022 – Dec 2022): Developed business cases, dashboards, and portfolio strategies for IBM’s Data and AI division.',
+    '  Product Manager, IBM Bob (Sep 2026 – Present)',
+    '    • Incubating an SAP ABAP premium package for IBM Bob, IBM’s agentic AI coding platform, and defining product strategy across its premium packages (Java modernization, IBM i, IBM Z, SAP, DevSecOps), partnering with engineering, marketing, and sales on positioning, pricing, and launch benchmarks',
     '',
-    '  Senior Business Operations & Strategy Associate (Jun 2021 – Mar 2022): Built analytics tools and staffing models to optimize product management and sales.',
+    '  Product Manager, Observability and AI Governance (Jan 2026 – Aug 2026)',
+    '    • Led the redesign of agent monitoring in watsonx Orchestrate with engineering and design, delivering LLM-as-a-Judge (LLMaaJ) quality metrics and trace-level drill-down, driving a ~20% increase in weekly active usage of the monitoring dashboard',
+    '    • Shipped watsonx.governance connectors to agent and observability platforms (Azure AI Foundry, AWS Bedrock, Langfuse, Arize), ingesting agent metrics as compliance evidence for governance controls and policies; adopted by 12 enterprise accounts governing 200+ agents',
     '',
-    '  Business Operations & Strategy Associate (Jan 2020 – May 2021): Redesigned analytics dashboards and developed performance metrics for IBM portfolios.',
+    '  Product Manager, Inference (May 2024 – Dec 2025)',
+    '    • Owned the inference API product roadmap, prioritizing model releases and partnerships (Meta Llama, Mistral, IBM Granite, Cerebras, DeepSeek) on enterprise demand, sales pipeline, and competitive gaps, and coordinating launches across engineering, legal, marketing, and sales enablement — driving 1100% growth in token usage',
+    '    • Identified multi-model orchestration as a critical unmet need through 20+ enterprise customer interviews; led zero-to-one build of an AI Gateway with load balancing, rate limiting, and access controls with a team of four engineers and one designer — contributing to $7.5M+ in pipeline',
+    '    • Defined requirements and pricing for bring-your-own-model hosted inference and, with engineering, launched bring-your-own custom runtimes backed by a registry of certified vLLM builds, letting enterprises run their own models and eliminating a ~2-month lag in new-model availability for large on-prem accounts',
+    '    • Defined pricing and GTM strategy for watsonx’s LLM portfolio, backed by cost-per-token GPU benchmarking; developed small-model messaging for enterprise buyers, adopted by sales and marketing for enablement and demos',
     '',
-    '  Data Scientist Intern (Jun 2019 – Aug 2019): Built predictive models and performed data analysis for client revenue and workforce insights.',
+    'WeaveGrid — Series B EV Charging Startup — San Francisco, CA',
     '',
-    'WeaveGrid - Series B EV Charging Startup',
-    '  Master’s Summer Intern (May 2023 – Aug 2023): Researched and built reporting tools and compliance metrics for utility EV charging programs.',
+    '  Master’s Summer Intern (May 2023 – Aug 2023)',
+    '    • Synthesized 15+ customer discovery interviews into a prioritized opportunity framework, then built a driver compliance scoring model and dashboard across 10+ utility programs',
     '',
-    'SeaStraws',
-    '  Co-Founder & Chief Strategy Officer (May 2018 – Jan 2020): Built supply chain, raised funding, and led go-to-market strategy for sustainable products.'
+    'IBM — Armonk, NY',
+    '',
+    '  Product Strategy & Operations, Data & AI (Jan 2020 – Dec 2022)',
+    '  Associate → Senior Associate → Manager',
+    '    • Defined requirements and led the redesign of an internal NLP-driven analyst insights product, driving a 45% increase in monthly active users',
+    '    • Built the Cloud Pak for Data business case across three GTM and pricing pathways, informing the packaging strategy leadership adopted',
+    '    • Built a causal rule mining model that surfaced $7M in untapped cross-sell revenue across the Data & AI portfolio',
+    '    • Shaped portfolio strategy for IBM’s $5B Data & AI business, including a performance framework the CFO adopted for budget allocation across 30 products',
+    '',
+    'SeaStraws — New York, NY',
+    '',
+    '  Co-Founder & Chief Strategy Officer (May 2018 – Jan 2020)',
+    '    • Validated product-market fit through customer discovery with restaurants and retailers; built GTM and supply chain strategy from zero, scaling distribution to 600+ clients nationwide',
+    '    • Raised $250K pre-seed from Quake Capital (Spring 2019 accelerator) and won Grand Prize ($50K) in NYU’s $300K Entrepreneurs Challenge out of 243 teams by defining market opportunity and product vision for a sustainable alternative to single-use plastic straws'
   ],
-  skills: 'Python, SQL, R, Excel, Tableau/Mode/Looker, Figma, Spark, Neo4j, MongoDB, dbt',
+  skills: [
+    'Languages: Python, SQL, R',
+    'Analytics: Excel, Tableau, Mode, Looker, Amplitude',
+    'Design & Prototyping: Claude Code, Figma'
+  ],
+  impact: [
+    '1100%  growth in token usage on the inference API',
+    '$7.5M+ pipeline contributed by the AI Gateway launch',
+    '20%    lift in weekly active users of agent monitoring'
+  ],
   about: [
-    'I’m passionate about building anything and all from the ground up,',
-    'and solving strategic problems through data and AI.',
-    'I’m eager to learn about and become further involved in this little segment',
-    'of world history marked by rapid technological transformation :)'
+    'Product leader with 5+ years shipping AI/ML products in enterprise and startup settings, with deep expertise in LLM inference, AI agents, and AI governance. Track record of zero-to-one launches that drive revenue and usage growth, aligning engineering, design, sales, and marketing around a clear roadmap and using data to make high-conviction product decisions.',
+    '',
+    'I’m passionate about building anything and all from the ground up, and solving strategic problems through data and AI. I’m eager to learn about and become further involved in this little segment of world history marked by rapid technological transformation :)'
   ],
-  help: `Available commands:\nabout, education, experience, skills, ideas, contact, clear, help`
+  help: `Available commands:\nabout, experience, projects, impact, education, skills, github, ideas, contact, clear, help`
 };
 
 // Blog/ideas section (simple in-memory for now)
@@ -59,6 +111,14 @@ const STARTUP_LINES = [
   </div>,
   <div key="subheader" className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
     Optimist · Lifelong Learner · Always Asking Questions
+  </div>,
+  <div key="links" className="forest-links">
+    <span className="forest-links-label">Featured</span>
+    {PROJECTS.map((p) => (
+      <ExtLink key={p.name} href={p.url}>{p.name} ↗</ExtLink>
+    ))}
+    <span className="forest-links-sep" aria-hidden="true" />
+    <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
   </div>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
     Type <span style={{ color: COLOR_ACCENT }}>help</span> to get started.
@@ -82,7 +142,18 @@ export default function Home() {
     if (out) out.scrollTop = out.scrollHeight;
   }, [lines]);
 
-  const renderLines = (lines: string[]) => lines.map((line, i) => <TerminalLine key={i}>{line}</TerminalLine>);
+  // Leading spaces indent a line; "• " bullets get a hanging indent so wrapped text lines up.
+  const renderLines = (lines: string[]) =>
+    lines.map((line, i) => {
+      const [, pad, bullet, rest] = line.match(/^(\s*)(•\s)?(.*)$/) ?? ["", "", undefined, line];
+      const indent = pad.length + (bullet ? 2 : 0);
+      return (
+        <div key={i} style={{ color: COLOR_TEXT, paddingLeft: `${indent}ch`, textIndent: bullet ? "-2ch" : undefined }}>
+          {bullet}
+          {rest || "\u00a0"}
+        </div>
+      );
+    });
 
   const handleCommand = (cmd: string) => {
     let output: string | string[] | React.ReactNode | undefined = undefined;
@@ -200,7 +271,22 @@ export default function Home() {
     else if (lower === "about") output = renderLines(resume.about);
     else if (lower === "education") output = renderLines(resume.education);
     else if (lower === "experience") output = renderLines(resume.experience);
-    else if (lower === "skills") output = resume.skills;
+    else if (lower === "skills") output = renderLines(resume.skills);
+    else if (lower === "impact") output = renderLines(resume.impact);
+    else if (lower === "projects")
+      output = (
+        <>
+          {PROJECTS.map((p) => (
+            <div key={p.name} className="mb-3">
+              <ExtLink href={p.url}>{p.name} ↗</ExtLink>
+              <div style={{ paddingLeft: "2ch" }}>{p.blurb}</div>
+            </div>
+          ))}
+          <div>More on <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink></div>
+        </>
+      );
+    else if (lower === "github")
+      output = <ExtLink href={GITHUB_URL}>github.com/NisargPatel926 ↗</ExtLink>;
     else if (lower === "contact") {
       setLines(prev => [
         ...prev,

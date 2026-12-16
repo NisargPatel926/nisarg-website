@@ -106,3 +106,42 @@ body {
   outline: 2px solid rgba(232, 199, 122, 0.7);
   outline-offset: 2px;
 }
+
+.forest-link {
+  color: #e8c77a;
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 199, 122, 0.35);
+  text-underline-offset: 3px;
+  transition: color 0.15s, text-decoration-color 0.15s;
+}
+.forest-link:hover {
+  color: #fff3cf;
+  text-decoration-color: rgba(255, 243, 207, 0.8);
+}
+.forest-link:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.7);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.forest-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.1rem;
+  margin: -0.4rem 0 1.4rem;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 0.85rem;
+  white-space: normal;
+}
+.forest-links-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: #8fa89b;
+}
+.forest-links-sep {
+  width: 1px;
+  height: 0.9rem;
+  background: rgba(214, 236, 200, 0.2);
+}
