@@ -11,6 +11,7 @@ const COLOR_TEXT = "#e9efe3"; // pale birch
 const COLOR_DIM = "#8fa89b"; // lichen
 
 const GITHUB_URL = "https://github.com/NisargPatel926";
+const LINKEDIN_URL = "https://www.linkedin.com/in/nisarg-rajesh-patel/";
 
 const PROJECTS = [
   {
@@ -115,6 +116,7 @@ const STARTUP_LINES = [
   </div>,
   <div key="links" className="forest-links">
     <ExtLink href={GITHUB_URL}>GitHub ↗</ExtLink>
+    <ExtLink href={LINKEDIN_URL}>LinkedIn ↗</ExtLink>
   </div>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
     Type <span style={{ color: COLOR_ACCENT }}>help</span> to get started.
