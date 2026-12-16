@@ -1,15 +1,13 @@
 'use client';
 
 import { useState, useRef, useEffect } from "react";
-import { Press_Start_2P } from 'next/font/google';
 import React from "react";
-import Image from "next/image";
+import ForestBackground from "@/components/forest/ForestBackground";
 
-const COLOR_BG = "#141c1c"; // (20, 28, 28)
-const COLOR_PRIMARY = "#938dc7"; // (147, 141, 199)
-const COLOR_ACCENT = "#bd6986"; // (189, 105, 134)
-const COLOR_TEXT = "#e5e7eb"; // Tailwind gray-200 for contrast
-const COLOR_DIM = "#636675"; // (99, 102, 117)
+const COLOR_PRIMARY = "#a9d18e"; // moss — echoed commands
+const COLOR_ACCENT = "#e8c77a"; // sunlight gold — prompts & highlights
+const COLOR_TEXT = "#e9efe3"; // pale birch
+const COLOR_DIM = "#8fa89b"; // lichen
 
 const resume = {
   education: [
@@ -55,27 +53,17 @@ function TerminalLine({ children, color = COLOR_TEXT }: { children: React.ReactN
   return <div style={{ color }}>{children}</div>;
 }
 
-const pixelFont = Press_Start_2P({ subsets: ['latin'], weight: '400' });
-
 const STARTUP_LINES = [
-  <TerminalLine key="startup" color={COLOR_PRIMARY}>
-    <span className={pixelFont.className + " text-5xl sm:text-7xl drop-shadow-lg"} style={{ letterSpacing: 2, color: COLOR_PRIMARY, textShadow: `2px 2px 0 ${COLOR_ACCENT}, 4px 4px 0 ${COLOR_BG}` }}>
-      NISARG PATEL
-    </span>
-  </TerminalLine>,
-  <TerminalLine key="subheader" color={COLOR_ACCENT}>
-    <span className={pixelFont.className + " text-xs sm:text-sm mt-1 block"} style={{ letterSpacing: 1, color: COLOR_ACCENT }}>
-      Optimist | Lifelong Learner | Always Asking Questions
-    </span>
-  </TerminalLine>,
+  <div key="startup" className="forest-title">
+    Nisarg Patel
+  </div>,
+  <div key="subheader" className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
+    Optimist · Lifelong Learner · Always Asking Questions
+  </div>,
   <TerminalLine key="welcome" color={COLOR_DIM}>
     Type <span style={{ color: COLOR_ACCENT }}>help</span> to get started.
   </TerminalLine>
 ];
-
-// Remove ship animation state and logic, add rocket animation state
-const ROCKET_WIDTH = 64;
-const ROCKET_HEIGHT = 128;
 
 export default function Home() {
   const [lines, setLines] = useState(STARTUP_LINES);
@@ -83,91 +71,16 @@ export default function Home() {
   const [contactMode, setContactMode] = useState<false | 'email' | 'message'>(false);
   const [contactEmail, setContactEmail] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const starCanvasRef = useRef<HTMLCanvasElement>(null);
+  const outputRef = useRef<HTMLDivElement>(null);
   const [blogEntries, setBlogEntries] = useState(BLOG_ENTRIES);
   const [blogMode, setBlogMode] = useState<false | 'password' | 'entry'>(false);
   const [newBlog, setNewBlog] = useState({ title: '', content: '' });
 
-  // Animation state for rocket (bottom to top)
-  const [rocketY, setRocketY] = useState(0); // Will be set in useEffect
   useEffect(() => {
-    setRocketY(window.innerHeight);
-  }, []);
-  useEffect(() => {
-    let running = true;
-    function animate() {
-      setRocketY(y => {
-        let next = y - 2.2;
-        if (next < -ROCKET_HEIGHT) next = window.innerHeight;
-        return next;
-      });
-      if (running) requestAnimationFrame(animate);
-    }
-    animate();
-    return () => { running = false; };
-  }, []);
-
-  useEffect(() => {
-    inputRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
+    const out = outputRef.current;
+    if (out) out.scrollTop = out.scrollHeight;
   }, [lines]);
-
-  // Starfield animation effect
-  useEffect(() => {
-    const canvas = starCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let width = window.innerWidth;
-    let height = window.innerHeight;
-    canvas.width = width;
-    canvas.height = height;
-
-    const STAR_COLORS = [COLOR_PRIMARY, COLOR_ACCENT, "#fff", COLOR_DIM];
-    const STAR_COUNT = Math.floor((width * height) / 1800);
-    const stars = Array.from({ length: STAR_COUNT }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: Math.random() * 1.2 + 0.5,
-      color: STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)],
-      speed: Math.random() * 0.7 + 0.3
-    }));
-
-    let animationId: number;
-    function animate() {
-      if (!ctx) return;
-      ctx.clearRect(0, 0, width, height);
-      for (const star of stars) {
-        ctx.beginPath();
-        ctx.arc(star.x, star.y, star.r, 0, 2 * Math.PI);
-        ctx.fillStyle = star.color;
-        ctx.globalAlpha = 0.8;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        // Move diagonally (down-right)
-        star.x += star.speed;
-        star.y += star.speed * 0.7;
-        // Wrap around
-        if (star.x > width) star.x = 0;
-        if (star.y > height) star.y = 0;
-      }
-      animationId = requestAnimationFrame(animate);
-    }
-    animate();
-
-    function handleResize() {
-      if (!canvas) return;
-      width = window.innerWidth;
-      height = window.innerHeight;
-      canvas.width = width;
-      canvas.height = height;
-    }
-    window.addEventListener("resize", handleResize);
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      cancelAnimationFrame(animationId);
-    };
-  }, []);
 
   const renderLines = (lines: string[]) => lines.map((line, i) => <TerminalLine key={i}>{line}</TerminalLine>);
 
@@ -322,30 +235,27 @@ export default function Home() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center" style={{ background: COLOR_BG }}>
-      {/* Starfield background */}
-      <canvas ref={starCanvasRef} className="absolute inset-0 w-full h-full z-0 pointer-events-none" />
-      {/* Rocket moving bottom to top on left */}
-      <div
-        className="absolute z-0 pointer-events-none"
-        style={{ left: 24, top: rocketY, width: ROCKET_WIDTH, height: ROCKET_HEIGHT, transition: 'none' }}
-        id="rocket-bg"
+    <main className="relative min-h-screen flex items-center justify-center px-4 py-10 overflow-hidden">
+      <ForestBackground />
+      <section
+        className="forest-glass relative z-10 w-full max-w-3xl rounded-2xl p-5 sm:p-8"
+        onClick={() => {
+          if (!window.getSelection()?.toString()) inputRef.current?.focus({ preventScroll: true });
+        }}
       >
-        <Image src="/rocket.png" alt="Rocket" width={ROCKET_WIDTH} height={ROCKET_HEIGHT} style={{ imageRendering: 'pixelated' }} />
-      </div>
-      <div className="relative w-full max-w-3xl rounded-lg shadow-lg p-4 sm:p-8 z-10" style={{ background: COLOR_BG, border: `1.5px solid ${COLOR_DIM}` }}>
         <div
-          className="h-[60vh] overflow-y-auto font-mono text-base mb-2 px-1"
+          ref={outputRef}
+          className="forest-scroll h-[60vh] overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2"
           style={{ color: COLOR_TEXT }}
         >
           {lines}
         </div>
-        <form onSubmit={handleSubmit} className="flex items-center gap-2">
+        <form onSubmit={handleSubmit} className="forest-prompt flex items-center gap-3 pt-3">
           <span style={{ color: COLOR_ACCENT }} className="font-mono">$</span>
           <input
             ref={inputRef}
-            className="flex-1 bg-transparent outline-none border-none font-mono text-base"
-            style={{ color: COLOR_TEXT }}
+            className="flex-1 bg-transparent outline-none border-none font-mono text-[15px]"
+            style={{ color: COLOR_TEXT, caretColor: COLOR_ACCENT }}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             autoFocus
@@ -354,7 +264,7 @@ export default function Home() {
             aria-label="Terminal input"
           />
         </form>
-      </div>
-    </div>
+      </section>
+    </main>
   );
 }
