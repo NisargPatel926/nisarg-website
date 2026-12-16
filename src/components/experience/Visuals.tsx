@@ -159,7 +159,7 @@ export function BobPackages() {
   );
 }
 
-/* ---------- Strategy & Ops ---------- */
+/* ---------- Product Strategy ---------- */
 
 export function StrategyOps() {
   const path = ["Associate", "Senior Associate", "Manager"];

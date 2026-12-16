@@ -120,7 +120,7 @@ export const CATEGORIES: Category[] = [
   },
   {
     id: "strategy",
-    label: "Strategy & Ops",
+    label: "Product Strategy",
     roles: [
       {
         id: "strategy",
@@ -145,22 +145,6 @@ export const CATEGORIES: Category[] = [
     label: "Startups",
     roles: [
       {
-        id: "weavegrid",
-        org: "WeaveGrid",
-        title: "Master's Summer Intern",
-        dates: "May 2023 – Aug 2023",
-        place: "San Francisco, CA",
-        projects: [
-          {
-            id: "weavegrid",
-            label: "Driver compliance",
-            headline:
-              "Turned customer discovery into a prioritized opportunity framework, then built a driver compliance scoring model and dashboard.",
-            view: () => <WeaveGrid />,
-          },
-        ],
-      },
-      {
         id: "seastraws",
         org: "SeaStraws",
         title: "Co-Founder & Chief Strategy Officer",
@@ -173,6 +157,22 @@ export const CATEGORIES: Category[] = [
             headline:
               "Validated product-market fit with restaurants and retailers and built go-to-market and supply chain from zero.",
             view: () => <SeaStraws />,
+          },
+        ],
+      },
+      {
+        id: "weavegrid",
+        org: "WeaveGrid",
+        title: "Master's Summer Intern",
+        dates: "May 2023 – Aug 2023",
+        place: "San Francisco, CA",
+        projects: [
+          {
+            id: "weavegrid",
+            label: "Driver compliance",
+            headline:
+              "Turned customer discovery into a prioritized opportunity framework, then built a driver compliance scoring model and dashboard.",
+            view: () => <WeaveGrid />,
           },
         ],
       },
