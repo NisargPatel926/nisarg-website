@@ -1,0 +1,1291 @@
+import { Noise, RGB, Rng, angleDiff, clamp, lerp, mix, mulberry32, pick, range, rgba, smoothstep } from "./math";
+import {
+  LeafShape,
+  LeafSprite,
+  Sprite,
+  blurred,
+  makeBeam,
+  makeBroadleaf,
+  makeBush,
+  makeCanvas,
+  makeConifer,
+  makeFern,
+  makeGlow,
+  makeGrain,
+  makeLeaf,
+  makeMist,
+  makeTrunk,
+  paintBroadleaf,
+  paintConifer,
+} from "./sprites";
+
+// ---------------------------------------------------------------------------------------------
+// Palette (teal morning mist, backlit greens, autumn accents)
+// ---------------------------------------------------------------------------------------------
+
+const SKY_TOP: RGB = [178, 214, 196];
+const SKY_MID: RGB = [92, 146, 130];
+const SKY_LOW: RGB = [26, 58, 50];
+const HAZE_FAR: RGB = [150, 196, 178];
+const HAZE: RGB = [112, 162, 146];
+const MIST: RGB = [208, 232, 218];
+const CON_DARK: RGB = [14, 36, 30];
+const CON_LIT: RGB = [74, 116, 68];
+const BARK: RGB = [54, 46, 36];
+const RAY: RGB = [255, 246, 212];
+const TWIG: RGB = [30, 30, 20];
+const AUTUMN: RGB[] = [
+  [214, 118, 38],
+  [190, 62, 36],
+  [226, 170, 46],
+  [168, 176, 58],
+  [206, 94, 40],
+  [86, 128, 52],
+  [236, 196, 82],
+  [70, 112, 50],
+];
+const FALL_TONES: RGB[] = [
+  [230, 172, 52],
+  [214, 118, 38],
+  [184, 62, 36],
+  [150, 104, 48],
+  [196, 192, 72],
+  [128, 158, 52],
+];
+const FG_TONES = 7;
+const fgTone = (i: number): RGB => {
+  const t = i / (FG_TONES - 1);
+  return t < 0.5
+    ? mix([20, 44, 20], [70, 124, 36], t * 2)
+    : mix([70, 124, 36], [192, 228, 96], (t - 0.5) * 2);
+};
+
+const SEED = 20261216;
+/** Light comes from the upper left. */
+const LIGHT = -1;
+/** Angle of the sun shafts below the horizontal. */
+const RAY_ANGLE = 1.0;
+const TAU = Math.PI * 2;
+
+// ---------------------------------------------------------------------------------------------
+
+interface Tree {
+  sprite: Sprite;
+  x: number;
+  y: number;
+  flex: number;
+  freq: number;
+  phase: number;
+  seed: number;
+  slices: number;
+  s: number;
+  sv: number;
+}
+
+interface Layer {
+  z: number;
+  trees: Tree[];
+}
+
+interface Seg {
+  parent: number;
+  rest: number;
+  len: number;
+  thick: number;
+  k: number;
+  c: number;
+  windGain: number;
+  cursorGain: number;
+  theta: number;
+  omega: number;
+  seed: number;
+  a: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface Leaf {
+  seg: number;
+  t: number;
+  rel: number;
+  size: number;
+  tone: number;
+  shape: number;
+  theta: number;
+  omega: number;
+  flip: number;
+  flipV: number;
+  sens: number;
+  sign: number;
+  seed: number;
+}
+
+interface Canopy {
+  ax: number;
+  ay: number;
+  base: number;
+  z: number;
+  segs: Seg[];
+  leaves: Leaf[];
+  twig: RGB;
+  back: boolean;
+}
+
+interface Plant {
+  sprite: Sprite;
+  x: number;
+  y: number;
+  flex: number;
+  phase: number;
+  s: number;
+  sv: number;
+}
+
+interface Faller {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  flip: number;
+  vf: number;
+  size: number;
+  sprite: number;
+  z: number;
+  ph: number;
+  freq: number;
+}
+
+interface Mote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  ph: number;
+  z: number;
+}
+
+interface Beam {
+  x0: number;
+  w: number;
+  base: number;
+  seed: number;
+  /** live values */
+  ox: number;
+  oy: number;
+  I: number;
+}
+
+interface MistBand {
+  tex: HTMLCanvasElement;
+  y: number;
+  h: number;
+  z: number;
+  alpha: number;
+  speed: number;
+  scale: number;
+  off: number;
+  seed: number;
+}
+
+interface LeafPair {
+  top: LeafSprite;
+  under: LeafSprite;
+}
+
+export interface ForestSceneOptions {
+  reducedMotion?: boolean;
+  onReady?: () => void;
+  /** Called a few times a second with the gust strength and how much the cursor is rustling leaves (0..1). */
+  onAudio?: (wind: number, rustle: number) => void;
+}
+
+const LEAF_K = (TAU * 2.1) ** 2;
+const LEAF_C = 2 * 0.14 * Math.sqrt(LEAF_K);
+const FLIP_K = (TAU * 1.5) ** 2;
+const FLIP_C = 2 * 0.16 * Math.sqrt(FLIP_K);
+
+export class ForestScene {
+  private ctx: CanvasRenderingContext2D;
+  private W = 0;
+  private H = 0;
+  private dpr = 1;
+  private maxDpr = 1;
+  private unit = 1;
+  private t = 0;
+  private last = 0;
+  private raf = 0;
+  private running = false;
+  private built = false;
+  private noise!: Noise;
+  private frameEma = 16;
+  private slowFrames = 0;
+  private lite = false;
+  private audioTick = 0;
+  private rustle = 0;
+  private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** ax/ay accumulate movement between frames; px/py is where the cursor was last frame. */
+  private mouse = { x: -9999, y: -9999, px: -9999, py: -9999, ax: 0, ay: 0, vx: 0, vy: 0, active: false };
+  private par = { x: 0, y: 0 };
+
+  private bg!: HTMLCanvasElement;
+  private farBake!: HTMLCanvasElement;
+  private midBake!: HTMLCanvasElement;
+  private farMargin = 0;
+  private layers: Layer[] = [];
+  private backPlants: Plant[] = [];
+  private frontPlants: Plant[] = [];
+  private trunks: Tree[] = [];
+  private canopies: Canopy[] = [];
+  private fgLeaves: LeafPair[][] = [];
+  private bgLeaves: LeafPair[][] = [];
+  private fallLeaves: LeafPair[] = [];
+  private fallers: Faller[] = [];
+  private motes: Mote[] = [];
+  private beams: Beam[] = [];
+  private mists: MistBand[] = [];
+  private beamImg!: HTMLCanvasElement;
+  private glowImg!: HTMLCanvasElement;
+  private grain!: HTMLCanvasElement;
+  private grainPattern: CanvasPattern | null = null;
+  private vignette!: HTMLCanvasElement;
+
+  constructor(private canvas: HTMLCanvasElement, private opts: ForestSceneOptions = {}) {
+    this.ctx = canvas.getContext("2d", { alpha: false })!;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // lifecycle
+  // -------------------------------------------------------------------------------------------
+
+  start() {
+    window.addEventListener("resize", this.onResize);
+    if (!this.opts.reducedMotion) {
+      window.addEventListener("pointermove", this.onPointer, { passive: true });
+      window.addEventListener("pointerdown", this.onPointer, { passive: true });
+      document.documentElement.addEventListener("pointerleave", this.onLeave);
+      window.addEventListener("blur", this.onLeave);
+    }
+    this.build();
+    this.opts.onReady?.();
+    if (this.opts.reducedMotion) {
+      this.t = 40;
+      this.update(0);
+      this.render();
+      return;
+    }
+    this.running = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  destroy() {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("pointermove", this.onPointer);
+    window.removeEventListener("pointerdown", this.onPointer);
+    document.documentElement.removeEventListener("pointerleave", this.onLeave);
+    window.removeEventListener("blur", this.onLeave);
+  }
+
+  private onResize = () => {
+    if (this.resizeTimer) clearTimeout(this.resizeTimer);
+    this.resizeTimer = setTimeout(() => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      // Mobile browser chrome shows/hides constantly; only rebuild for real size changes.
+      if (Math.abs(w - this.W) < 2 && Math.abs(h - this.H) < 120) {
+        this.sizeCanvas();
+        if (!this.running) this.render();
+        return;
+      }
+      this.build();
+      if (!this.running) {
+        this.update(0);
+        this.render();
+      }
+    }, 220);
+  };
+
+  private onPointer = (e: PointerEvent) => {
+    const m = this.mouse;
+    if (m.active && e.type === "pointermove") {
+      m.ax += e.clientX - m.x;
+      m.ay += e.clientY - m.y;
+    } else {
+      m.px = e.clientX;
+      m.py = e.clientY;
+    }
+    m.x = e.clientX;
+    m.y = e.clientY;
+    m.active = true;
+  };
+
+  private onLeave = () => {
+    const m = this.mouse;
+    m.active = false;
+    m.vx = m.vy = m.ax = m.ay = 0;
+  };
+
+  private frame = (now: number) => {
+    if (!this.running) return;
+    const raw = (now - this.last) / 1000;
+    this.last = now;
+    const dt = clamp(raw, 0, 1 / 20);
+    this.adapt(raw * 1000);
+    this.update(dt, raw);
+    this.render();
+    this.raf = requestAnimationFrame(this.frame);
+  };
+
+  /** Drop resolution, then optional passes, if the device is struggling. */
+  private adapt(ms: number) {
+    if (ms > 200) return; // tab switch / hitch, ignore
+    this.frameEma = lerp(this.frameEma, ms, 0.05);
+    if (this.frameEma > 24) this.slowFrames++;
+    else this.slowFrames = Math.max(0, this.slowFrames - 2);
+    if (this.slowFrames > 120) {
+      this.slowFrames = 0;
+      if (this.dpr > 1.01) {
+        this.maxDpr = Math.max(1, this.dpr - 0.5);
+        this.sizeCanvas();
+      } else if (!this.lite) {
+        this.lite = true;
+      }
+    }
+  }
+
+  private sizeCanvas() {
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
+    this.canvas.width = Math.round(this.W * this.dpr);
+    this.canvas.height = Math.round(this.H * this.dpr);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // world generation
+  // -------------------------------------------------------------------------------------------
+
+  private build() {
+    const rng = mulberry32(SEED);
+    this.noise = new Noise(rng);
+    const W = (this.W = window.innerWidth);
+    const H = (this.H = window.innerHeight);
+    if (!this.built) this.maxDpr = 1.75;
+    this.sizeCanvas();
+    this.unit = clamp(Math.min(W, H * 1.5) / 1000, 0.5, 1.35);
+    const res = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    this.buildBackground();
+    this.buildAtmosphere(rng);
+    this.farMargin = 40;
+    this.farBake = this.bakeLayer(rng, res, { per: 16, yA: 0.42, yB: 0.66, hA: 0.14, hB: 0.4, haze: 0.74, hazeColor: HAZE_FAR, blur: 2.2, conifer: 0.6, fill: true });
+    this.midBake = this.bakeLayer(rng, res, { per: 38, yA: 0.56, yB: 0.82, hA: 0.28, hB: 0.58, haze: 0.46, hazeColor: HAZE, blur: 1.1, conifer: 0.5, fill: false });
+    this.buildLayers(rng, res);
+    this.buildPlants(rng, res);
+    this.buildTrunks(rng, res);
+    this.buildLeafSprites(rng);
+    this.buildCanopies(rng);
+    this.buildParticles(rng);
+    this.built = true;
+  }
+
+  private buildBackground() {
+    const { W, H } = this;
+    const { c, ctx } = makeCanvas(W / 2, H / 2);
+    ctx.scale(0.5, 0.5);
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, rgba(SKY_TOP));
+    g.addColorStop(0.45, rgba(SKY_MID));
+    g.addColorStop(1, rgba(SKY_LOW));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    const lx = W * 0.1;
+    const ly = -H * 0.08;
+    const r = Math.max(W, H) * 1.05;
+    const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
+    glow.addColorStop(0, "rgba(255,246,218,0.85)");
+    glow.addColorStop(0.25, "rgba(236,240,206,0.35)");
+    glow.addColorStop(0.6, "rgba(160,210,190,0.08)");
+    glow.addColorStop(1, "rgba(160,210,190,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+    this.bg = c;
+
+    const v = makeCanvas(W / 2, H / 2);
+    v.ctx.scale(0.5, 0.5);
+    const vg = v.ctx.createRadialGradient(W * 0.5, H * 0.48, Math.min(W, H) * 0.25, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.62);
+    vg.addColorStop(0, "rgba(4,14,12,0)");
+    vg.addColorStop(0.7, "rgba(4,14,12,0.3)");
+    vg.addColorStop(1, "rgba(2,8,7,0.72)");
+    v.ctx.fillStyle = vg;
+    v.ctx.fillRect(0, 0, W, H);
+    // darker floor
+    const fg = v.ctx.createLinearGradient(0, H * 0.7, 0, H);
+    fg.addColorStop(0, "rgba(3,10,8,0)");
+    fg.addColorStop(1, "rgba(3,10,8,0.45)");
+    v.ctx.fillStyle = fg;
+    v.ctx.fillRect(0, H * 0.7, W, H * 0.3);
+    this.vignette = v.c;
+  }
+
+  private buildAtmosphere(rng: Rng) {
+    const { W, H, noise } = this;
+    this.beamImg = makeBeam(noise, RAY);
+    this.glowImg = makeGlow([255, 248, 222]);
+    this.grain = makeGrain(rng);
+    this.grainPattern = this.ctx.createPattern(this.grain, "repeat");
+
+    // Sun shafts, concentrated toward the upper-left where the light breaks through.
+    this.beams = [];
+    const span = W + H * 0.9;
+    const n = Math.round(clamp(W / 170, 6, 12));
+    for (let i = 0; i < n; i++) {
+      const cluster = rng() < 0.7;
+      const x0 = cluster ? range(rng, -0.55, 0.35) * span * 0.75 : range(rng, -0.4, 0.75) * W;
+      this.beams.push({
+        x0,
+        w: range(rng, 26, cluster ? 190 : 90) * this.unit,
+        base: range(rng, 0.45, cluster ? 1 : 0.6),
+        seed: rng() * 100,
+        ox: 0,
+        oy: 0,
+        I: 0,
+      });
+    }
+    // one broad wash of scattered light
+    this.beams.push({ x0: -W * 0.1, w: W * 0.6, base: 0.32, seed: 7, ox: 0, oy: 0, I: 0 });
+
+    this.mists = [
+      { tex: makeMist(noise, HAZE_FAR, 0, 0.55), y: H * 0.5, h: H * 0.42, z: 0.08, alpha: 0.6, speed: 5, scale: 1.6, off: 0, seed: 1 },
+      { tex: makeMist(noise, MIST, 17, 0.5), y: H * 0.66, h: H * 0.4, z: 0.25, alpha: 0.55, speed: 9, scale: 1.3, off: 0, seed: 2 },
+      { tex: makeMist(noise, MIST, 41, 0.5), y: H * 0.8, h: H * 0.38, z: 0.55, alpha: 0.5, speed: 14, scale: 1.1, off: 0, seed: 3 },
+      { tex: makeMist(noise, MIST, 73, 0.6), y: H * 0.93, h: H * 0.22, z: 0.8, alpha: 0.32, speed: 20, scale: 0.9, off: 0, seed: 4 },
+    ];
+    for (const m of this.mists) m.off = rng() * 1000;
+  }
+
+  /** Distant trees barely move, so each distant band is painted once into a single blurred image. */
+  private bakeLayer(
+    rng: Rng,
+    res: number,
+    o: { per: number; yA: number; yB: number; hA: number; hB: number; haze: number; hazeColor: RGB; blur: number; conifer: number; fill: boolean },
+  ) {
+    const { W, H } = this;
+    const margin = this.farMargin;
+    const r = res * (o.blur > 1.5 ? 0.6 : 0.8);
+    const { c, ctx } = makeCanvas((W + margin * 2) * r, H * r);
+    ctx.scale(r, r);
+    const items: { x: number; y: number; h: number; kind: number; color: RGB }[] = [];
+    const count = Math.round(W / o.per);
+    for (let i = 0; i < count; i++) {
+      items.push({
+        x: rng() * (W + margin * 2),
+        y: H * range(rng, o.yA, o.yB),
+        h: H * range(rng, o.hA, o.hB),
+        kind: rng() < o.conifer ? 0 : 1,
+        color: pick(rng, AUTUMN),
+      });
+    }
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) {
+      const depth = smoothstep(o.yA, o.yB, it.y / H);
+      const haze = o.haze * (1.08 - depth * 0.35);
+      if (it.kind === 0) {
+        paintConifer(ctx, rng, it.x, it.y, it.h, {
+          dark: mix(CON_DARK, o.hazeColor, haze),
+          lit: mix(CON_LIT, [230, 240, 220], haze * 0.8),
+          light: LIGHT,
+        });
+      } else {
+        paintBroadleaf(ctx, rng, it.x, it.y, it.h * 0.7, {
+          leaf: mix(it.color, o.hazeColor, haze * 0.9),
+          bark: mix(BARK, o.hazeColor, haze),
+          shadow: mix(CON_DARK, o.hazeColor, haze),
+          light: LIGHT,
+        });
+      }
+    }
+    if (o.fill) {
+      // fill beneath so the far slope reads as a continuous wooded hill
+      ctx.globalCompositeOperation = "destination-over";
+      const g = ctx.createLinearGradient(0, H * o.yA, 0, H);
+      g.addColorStop(0, rgba(mix(CON_DARK, o.hazeColor, o.haze * 0.9), 0));
+      g.addColorStop(0.3, rgba(mix(CON_DARK, o.hazeColor, o.haze * 0.8)));
+      g.addColorStop(1, rgba(mix(CON_DARK, HAZE, 0.45)));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, H * o.yA, W + margin * 2, H * (1 - o.yA));
+      ctx.globalCompositeOperation = "source-over";
+    }
+    return blurred(c, o.blur * r);
+  }
+
+  private buildLayers(rng: Rng, res: number) {
+    const { W, H, noise } = this;
+    const specs = [
+      { z: 0.42, per: 85, yA: 0.72, yB: 0.98, hA: 0.5, hB: 0.95, haze: 0.34, blur: 0.6, mix: [0.6, 0.2, 0.2], slices: 5, flex: 0.8 },
+      { z: 0.68, per: 210, yA: 0.97, yB: 1.1, hA: 0.95, hB: 1.3, haze: 0.1, blur: 0, mix: [0.25, 0, 0.75], slices: 6, flex: 1 },
+    ];
+    this.layers = [];
+    for (const sp of specs) {
+      const trees: Tree[] = [];
+      const count = Math.max(3, Math.round(W / sp.per));
+      for (let i = 0; i < count; i++) {
+        const y = H * range(rng, sp.yA, sp.yB);
+        let x = ((i + range(rng, 0.1, 0.9)) / count) * (W + 160) - 80;
+        if (sp.z > 0.6 && x > W * 0.3 && x < W * 0.7 && rng() < 0.6) x = rng() < 0.5 ? W * range(rng, 0.05, 0.3) : W * range(rng, 0.7, 0.95);
+        const h = H * range(rng, sp.hA, sp.hB);
+        const roll = rng();
+        let sprite: Sprite;
+        let flex = 1;
+        if (roll < sp.mix[0]) {
+          sprite = makeConifer(rng, { h, res, haze: HAZE, hazeAmt: sp.haze, blur: sp.blur, light: LIGHT, dark: CON_DARK, lit: CON_LIT });
+        } else if (roll < sp.mix[0] + sp.mix[1]) {
+          sprite = makeBroadleaf(rng, {
+            h: Math.min(h * 0.7, H * 0.5),
+            res,
+            haze: HAZE,
+            hazeAmt: sp.haze,
+            blur: sp.blur,
+            light: LIGHT,
+            leaf: pick(rng, AUTUMN),
+            bark: BARK,
+            shadow: CON_DARK,
+          });
+          flex = 1.3;
+        } else {
+          sprite = makeTrunk(rng, noise, {
+            h: y + 20,
+            w: range(rng, 10, 26) * this.unit * (sp.z > 0.6 ? 1.6 : 1),
+            res,
+            bark: mix(BARK, [70, 66, 52], 0.3),
+            light: LIGHT,
+            haze: HAZE,
+            hazeAmt: sp.haze * 1.25 + 0.05,
+            blur: sp.blur,
+            lean: range(rng, -0.025, 0.025),
+          });
+          flex = 0.25;
+        }
+        trees.push({
+          sprite,
+          x,
+          y,
+          flex: h * 0.0075 * sp.flex * flex,
+          freq: range(rng, 0.22, 0.45) / Math.sqrt(h / 500),
+          phase: rng() * TAU,
+          seed: rng() * 100,
+          slices: sp.slices,
+          s: 0,
+          sv: 0,
+        });
+      }
+      trees.sort((a, b) => a.y - b.y);
+      this.layers.push({ z: sp.z, trees });
+    }
+  }
+
+  private buildPlants(rng: Rng, res: number) {
+    const { W, H, unit } = this;
+    const make = (front: boolean): Plant[] => {
+      const out: Plant[] = [];
+      const count = Math.round(W / (front ? 85 : 60));
+      for (let i = 0; i < count; i++) {
+        const size = H * (front ? range(rng, 0.1, 0.2) : range(rng, 0.06, 0.12)) * clamp(unit, 0.75, 1.2);
+        const opts = {
+          size,
+          res,
+          dark: front ? ([6, 18, 12] as RGB) : ([16, 40, 32] as RGB),
+          lit: front ? ([62, 100, 40] as RGB) : ([88, 128, 86] as RGB),
+          haze: HAZE,
+          hazeAmt: front ? 0.04 : 0.32,
+          light: LIGHT,
+        };
+        const sprite = rng() < (front ? 0.9 : 0.6) ? makeFern(rng, opts) : makeBush(rng, { ...opts, size: opts.size * 0.7 });
+        out.push({
+          sprite,
+          x: ((i + rng()) / count) * (W + 100) - 50,
+          y: front ? H + range(rng, 0.0, 0.06) * H : H * range(rng, 0.93, 1.0),
+          flex: size * (front ? 0.05 : 0.03),
+          phase: rng() * TAU,
+          s: 0,
+          sv: 0,
+        });
+      }
+      return out.sort((a, b) => a.y - b.y);
+    };
+    this.backPlants = make(false);
+    this.frontPlants = make(true);
+  }
+
+  private buildTrunks(rng: Rng, res: number) {
+    const { W, H, noise } = this;
+    const narrow = W < 720;
+    const defs = [
+      { x: narrow ? W * 0.02 : W * 0.055, w: clamp(W * 0.052, 34, 108) },
+      { x: narrow ? W * 0.985 : W * 0.925, w: clamp(W * 0.042, 30, 92) },
+    ];
+    if (!narrow) defs.push({ x: W * 0.78, w: clamp(W * 0.022, 18, 44) });
+    this.trunks = defs.map((d, i) => ({
+      sprite: makeTrunk(rng, noise, {
+        h: H * 1.12,
+        w: d.w,
+        res,
+        bark: i === 2 ? mix(BARK, HAZE, 0.25) : BARK,
+        light: LIGHT,
+        haze: HAZE,
+        hazeAmt: i === 2 ? 0.16 : 0.03,
+        blur: 0,
+        lean: range(rng, -0.02, 0.02),
+      }),
+      x: d.x,
+      y: H * 1.06,
+      flex: i === 2 ? 1.2 : 0.6,
+      freq: 0.18,
+      phase: rng() * TAU,
+      seed: rng() * 100,
+      slices: 4,
+      s: 0,
+      sv: 0,
+    }));
+  }
+
+  private buildLeafSprites(rng: Rng) {
+    if (this.fgLeaves.length) return; // independent of screen size
+    const shapes: LeafShape[] = ["broad", "ovate"];
+    for (let t = 0; t < FG_TONES; t++) {
+      const col = fgTone(t);
+      this.fgLeaves.push(
+        shapes.map((s) => ({
+          top: makeLeaf(rng, s, col, { backlit: t / (FG_TONES - 1), px: 96 }),
+          under: makeLeaf(rng, s, col, { underside: true, px: 96 }),
+        })),
+      );
+      const bcol = mix(col, HAZE, 0.38);
+      this.bgLeaves.push(
+        shapes.map((s) => ({
+          top: makeLeaf(rng, s, bcol, { backlit: t / (FG_TONES - 1), px: 56 }),
+          under: makeLeaf(rng, s, bcol, { underside: true, px: 56 }),
+        })),
+      );
+    }
+    for (const col of FALL_TONES) {
+      for (const s of shapes) {
+        this.fallLeaves.push({
+          top: makeLeaf(rng, s, col, { backlit: 0.7, px: 64 }),
+          under: makeLeaf(rng, s, col, { underside: true, px: 64 }),
+        });
+      }
+    }
+  }
+
+  private buildCanopies(rng: Rng) {
+    const { W, H, unit } = this;
+    const u = unit;
+    const narrow = W < 720;
+    const [tl, tr] = this.trunks;
+    const defs: { x: number; y: number; a: number; len: number; th: number; leaf: number; back: boolean; z: number }[] = [
+      // back canopy: hazier, smaller leaves, spanning the top
+      { x: -W * 0.04, y: H * 0.02, a: -0.12, len: W * 0.6, th: 9 * u, leaf: 20 * u, back: true, z: 0.85 },
+      { x: W * 1.04, y: -H * 0.02, a: Math.PI + 0.16, len: W * 0.55, th: 9 * u, leaf: 20 * u, back: true, z: 0.85 },
+      { x: W * 0.42, y: -H * 0.08, a: Math.PI / 2 - 0.55, len: H * 0.42, th: 6 * u, leaf: 18 * u, back: true, z: 0.85 },
+      // front canopy: grows out of the foreground trunks and in from the edges
+      { x: tl.x, y: H * 0.2, a: -0.4, len: W * (narrow ? 0.7 : 0.42), th: 13 * u, leaf: 34 * u, back: false, z: 0.95 },
+      { x: tr.x, y: H * 0.1, a: Math.PI + 0.3, len: W * (narrow ? 0.65 : 0.4), th: 12 * u, leaf: 34 * u, back: false, z: 0.95 },
+      { x: W * 0.68, y: -H * 0.1, a: Math.PI / 2 + 0.45, len: H * 0.34, th: 7 * u, leaf: 32 * u, back: false, z: 1 },
+      { x: tl.x, y: H * 0.62, a: -0.05, len: W * (narrow ? 0.35 : 0.18), th: 6 * u, leaf: 30 * u, back: false, z: 0.95 },
+      { x: tr.x, y: H * 0.72, a: Math.PI + 0.12, len: W * (narrow ? 0.3 : 0.15), th: 5 * u, leaf: 30 * u, back: false, z: 0.95 },
+    ];
+    this.canopies = defs.map((d) => this.growCanopy(rng, d.x, d.y, d.a, d.len, d.th, d.leaf, d.back, d.z));
+    // assign leaf tones from where they ended up in the light
+    for (const c of this.canopies) {
+      this.poseCanopy(c, 0, 0);
+      for (const l of c.leaves) {
+        const s = c.segs[l.seg];
+        const x = lerp(s.x0, s.x1, l.t);
+        const y = lerp(s.y0, s.y1, l.t);
+        const d = Math.hypot(x - W * 0.1, y + H * 0.1) / Math.hypot(W, H);
+        const patch = this.noise.fbm2(x * 0.006, y * 0.006, 3);
+        const b = 0.95 - d * 0.75 + patch * 0.6 + (rng() - 0.5) * 0.35 + (y < H * 0.25 ? 0.12 : -0.05);
+        l.tone = clamp(Math.floor(b * FG_TONES), 0, FG_TONES - 1);
+      }
+    }
+  }
+
+  private growCanopy(rng: Rng, ax: number, ay: number, base: number, length: number, thick: number, leafSize: number, back: boolean, z: number): Canopy {
+    const segs: Seg[] = [];
+    const leaves: Leaf[] = [];
+    const u = this.unit;
+    const leafAt = (seg: number, t: number, rel: number, abs: number) => {
+      rel += angleDiff(Math.PI / 2, abs + rel) * range(rng, 0.12, 0.38);
+      leaves.push({
+        seg,
+        t,
+        rel,
+        size: leafSize * range(rng, 0.68, 1.15),
+        tone: 0,
+        shape: rng() < 0.45 ? 0 : 1,
+        theta: 0,
+        omega: 0,
+        flip: 0,
+        flipV: 0,
+        sens: range(rng, 0.4, 1.25),
+        sign: rng() < 0.5 ? -1 : 1,
+        seed: rng() * 1000,
+      });
+    };
+    const limb = (parent: number, relStart: number, absParent: number, budget: number, th: number, depth: number) => {
+      let prev = parent;
+      let abs = absParent;
+      let remaining = budget;
+      let side = rng() < 0.5 ? -1 : 1;
+      const segLen = clamp(budget / 8, 9 * u, 55 * u);
+      const nSeg = Math.max(1, budget / segLen);
+      const taper = clamp(Math.pow(1 / th, 1 / nSeg), 0.78, 0.97);
+      let count = 0;
+      while (remaining > segLen * 0.4) {
+        const len = Math.min(remaining, segLen * range(rng, 0.75, 1.25));
+        let rel = count === 0 ? relStart : range(rng, -0.2, 0.2);
+        if (count > 0) rel += angleDiff(Math.PI / 2, abs + rel) * clamp(0.018 / (th / u), 0.002, 0.03);
+        abs += rel;
+        const f = 0.45 + 2 / Math.sqrt(th / u + 0.5);
+        const k = (TAU * f) ** 2;
+        segs.push({
+          parent: prev,
+          rest: rel,
+          len,
+          thick: th,
+          k,
+          c: 2 * 0.2 * Math.sqrt(k),
+          windGain: (k * 0.016) / Math.pow(th / u, 1.25),
+          cursorGain: 34 / Math.pow(th / u, 0.8),
+          theta: 0,
+          omega: 0,
+          seed: rng() * 1000,
+          a: abs,
+          x0: 0,
+          y0: 0,
+          x1: 0,
+          y1: 0,
+        });
+        const idx = segs.length - 1;
+        if (th < 3.4 * u) {
+          const n = Math.max(1, Math.round(len / (leafSize * 0.3)));
+          for (let j = 0; j < n; j++) {
+            const sd = j % 2 === 0 ? 1 : -1;
+            leafAt(idx, (j + range(rng, 0.2, 0.8)) / n, sd * range(rng, 0.4, 1.3), abs);
+          }
+        }
+        if (th < 7 * u && rng() < (th < 3.4 * u ? 0.45 : 0.8)) {
+          // a spray of leaves on a short twig we don't bother drawing
+          const sd = rng() < 0.5 ? -1 : 1;
+          const t = rng();
+          const m = 3 + Math.floor(rng() * 4);
+          const dir = sd * range(rng, 0.7, 1.4);
+          for (let j = 0; j < m; j++) leafAt(idx, t, dir + ((j / (m - 1)) - 0.5) * 1.4, abs);
+        }
+        const pBranch = [0.55, 0.5, 0.42, 0.3, 0][depth] ?? 0;
+        if (count > 0 && rng() < pBranch && th > 1.3 * u && remaining > segLen * 1.6) {
+          limb(idx, side * range(rng, 0.35, 0.95), abs, remaining * range(rng, 0.42, 0.8), th * 0.64, depth + 1);
+          side = -side;
+        }
+        prev = idx;
+        remaining -= len;
+        th = Math.max(0.8 * u, th * taper);
+        count++;
+      }
+      const n = 3 + Math.floor(rng() * 4);
+      for (let i = 0; i < n; i++) leafAt(prev, 1, ((i / (n - 1)) - 0.5) * 1.9 + range(rng, -0.15, 0.15), abs);
+    };
+    limb(-1, 0, base, length, thick, 0);
+    return { ax, ay, base, z, segs, leaves, twig: back ? mix(TWIG, HAZE, 0.4) : TWIG, back };
+  }
+
+  private buildParticles(rng: Rng) {
+    const { W, H } = this;
+    const area = (W * H) / (1600 * 900);
+    this.motes = Array.from({ length: Math.round(150 * clamp(area, 0.35, 1.6)) }, () => ({
+      x: rng() * W,
+      y: rng() * H,
+      vx: 0,
+      vy: 0,
+      r: range(rng, 0.5, 1.9),
+      ph: rng() * TAU,
+      z: rng(),
+    }));
+    this.fallers = Array.from({ length: Math.round(16 * clamp(area, 0.5, 1.5)) }, () => this.spawnFaller(rng, true));
+  }
+
+  private spawnFaller(rng: Rng = Math.random, anywhere = false): Faller {
+    const { W, H } = this;
+    const z = range(rng, 0.35, 1.25);
+    return {
+      x: range(rng, -0.25, 0.95) * W,
+      y: anywhere ? rng() * H : -40 - rng() * H * 0.3,
+      vx: 0,
+      vy: 20,
+      rot: rng() * TAU,
+      vr: range(rng, -2.5, 2.5),
+      flip: rng() * TAU,
+      vf: range(rng, 1.5, 5) * (rng() < 0.5 ? -1 : 1),
+      size: range(rng, 14, 26) * z * this.unit,
+      sprite: Math.floor(rng() * this.fallLeaves.length),
+      z,
+      ph: rng() * TAU,
+      freq: range(rng, 0.8, 1.8),
+    };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // simulation
+  // -------------------------------------------------------------------------------------------
+
+  /** Slowly varying gust strength, 0.25 (gentle breeze) .. 1 (gust). */
+  private gust(t: number) {
+    const n = this.noise.fbm1(t * 0.085 + 3.1, 3);
+    return 0.25 + 0.75 * smoothstep(-0.28, 0.55, n);
+  }
+
+  /** Gusts roll across the screen from left to right. */
+  private windAt(x: number) {
+    return this.gust(this.t - (x / this.W) * 1.8);
+  }
+
+  private poseCanopy(c: Canopy, ox: number, oy: number) {
+    const segs = c.segs;
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (s.parent >= 0) {
+        const p = segs[s.parent];
+        s.a = p.a + s.rest + s.theta;
+        s.x0 = p.x1;
+        s.y0 = p.y1;
+      } else {
+        s.a = c.base + s.rest + s.theta;
+        s.x0 = c.ax + ox;
+        s.y0 = c.ay + oy;
+      }
+      s.x1 = s.x0 + Math.cos(s.a) * s.len;
+      s.y1 = s.y0 + Math.sin(s.a) * s.len;
+    }
+  }
+
+  private update(dt: number, elapsed = dt) {
+    this.t += dt;
+    const { t, noise, mouse: m, W, H } = this;
+    // cursor velocity from movement since the last frame, so it works at any frame rate
+    if (elapsed > 0) {
+      const span = clamp(elapsed, 1 / 240, 0.25);
+      m.vx = lerp(m.vx, clamp(m.ax / span, -5000, 5000), 0.5);
+      m.vy = lerp(m.vy, clamp(m.ay / span, -5000, 5000), 0.5);
+      m.ax = m.ay = 0;
+    }
+    // test against the path the cursor swept this frame, not just where it ended up
+    const sx0 = m.px;
+    const sy0 = m.py;
+    const sdx = m.x - m.px;
+    const sdy = m.y - m.py;
+    const sl2 = sdx * sdx + sdy * sdy || 1e-6;
+    const near2 = (x: number, y: number) => {
+      const q = clamp(((x - sx0) * sdx + (y - sy0) * sdy) / sl2, 0, 1);
+      const ex = x - sx0 - sdx * q;
+      const ey = y - sy0 - sdy * q;
+      return ex * ex + ey * ey;
+    };
+    const mvx = m.vx * 0.001;
+    const mvy = m.vy * 0.001;
+    const speed = Math.hypot(mvx, mvy);
+    const touching = m.active && speed > 0.02;
+    const R = 165 * clamp(this.unit, 0.8, 1.2);
+    const R2 = R * R;
+
+    const tx = m.active ? m.x / W - 0.5 : 0;
+    const ty = m.active ? m.y / H - 0.5 : 0;
+    const pk = Math.min(1, dt * 1.8);
+    this.par.x += (tx - this.par.x) * pk;
+    this.par.y += (ty - this.par.y) * pk;
+
+    // trees: wind sway is analytic, the cursor adds a damped spring on top
+    const springTree = (tr: Tree, z: number, top: number) => {
+      const k = (TAU * tr.freq) ** 2;
+      let push = 0;
+      if (touching) {
+        const sx = tr.x + this.ox(z);
+        const dx = Math.abs(m.x - sx);
+        const half = tr.sprite.w * 0.4;
+        if (dx < half && m.y > top && m.y < tr.y) push = mvx * (1 - dx / half) * 260 * (tr.flex / 6);
+      }
+      tr.sv += (push - k * tr.s - 2 * 0.25 * Math.sqrt(k) * tr.sv) * dt;
+      tr.s += tr.sv * dt;
+    };
+    for (const L of this.layers) for (const tr of L.trees) springTree(tr, L.z, tr.y - tr.sprite.ay);
+    for (const tr of this.trunks) springTree(tr, 0.92, 0);
+    const springPlant = (p: Plant, z: number) => {
+      const k = (TAU * 0.9) ** 2;
+      let push = 0;
+      if (touching) {
+        const sx = p.x + this.ox(z);
+        const dx = Math.abs(m.x - sx);
+        const half = p.sprite.w * 0.45;
+        if (dx < half && m.y > p.y - p.sprite.h && m.y < p.y + 10) push = mvx * (1 - dx / half) * 900 * (p.flex / 8);
+      }
+      p.sv += (push - k * p.s - 2 * 0.22 * Math.sqrt(k) * p.sv) * dt;
+      p.s += p.sv * dt;
+    };
+    for (const p of this.backPlants) springPlant(p, 0.75);
+    for (const p of this.frontPlants) springPlant(p, 0.98);
+
+    // branches and leaves
+    let energy = 0;
+    for (const c of this.canopies) {
+      const ox = this.ox(c.z);
+      const oy = this.oy(c.z);
+      this.poseCanopy(c, ox, oy);
+      for (const s of c.segs) {
+        const dx = Math.cos(s.a);
+        const dy = Math.sin(s.a);
+        const w = this.windAt(s.x1);
+        const fx = w * (0.75 + 0.6 * noise.noise1(t * 0.9 + s.seed));
+        const fy = noise.noise1(t * 1.3 + s.seed * 1.7) * 0.7 * (0.3 + w);
+        let torque = (dx * fy - dy * fx) * s.windGain;
+        if (touching) {
+          const d2 = near2(s.x1, s.y1);
+          if (d2 < R2) {
+            const fall = (1 - Math.sqrt(d2) / R) ** 2;
+            torque += (dx * mvy - dy * mvx) * fall * s.cursorGain * s.k * 0.013;
+          }
+        }
+        s.omega += (torque - s.k * s.theta - s.c * s.omega) * dt;
+        s.theta += s.omega * dt;
+        s.theta = clamp(s.theta, -0.6, 0.6);
+      }
+      for (const l of c.leaves) {
+        const s = c.segs[l.seg];
+        const a = s.a + l.rel + l.theta;
+        const x = s.x0 + (s.x1 - s.x0) * l.t;
+        const y = s.y0 + (s.y1 - s.y0) * l.t;
+        const w = this.windAt(x);
+        let acc = LEAF_K * 0.09 * noise.noise1(t * 2.4 + l.seed) * (0.3 + w);
+        let facc = FLIP_K * 0.55 * noise.noise1(t * 1.7 + l.seed * 1.3) * w * w * l.sens;
+        if (touching) {
+          const d2 = near2(x + Math.cos(a) * l.size * 0.5, y + Math.sin(a) * l.size * 0.5);
+          if (d2 < R2) {
+            const fall = (1 - Math.sqrt(d2) / R) ** 2;
+            acc += (Math.cos(a) * mvy - Math.sin(a) * mvx) * fall * 380;
+            facc += speed * fall * 650 * l.sign * l.sens;
+            energy += fall * speed;
+          }
+        }
+        l.omega += (acc - LEAF_K * l.theta - LEAF_C * l.omega) * dt;
+        l.theta = clamp(l.theta + l.omega * dt, -1.2, 1.2);
+        l.flipV += (facc - FLIP_K * l.flip - FLIP_C * l.flipV) * dt;
+        l.flip = clamp(l.flip + l.flipV * dt, -2.8, 2.8);
+      }
+    }
+    this.rustle = lerp(this.rustle, clamp(energy / 25, 0, 1), 0.25);
+
+    // falling leaves
+    for (let i = 0; i < this.fallers.length; i++) {
+      const f = this.fallers[i];
+      const w = this.windAt(f.x);
+      const sway = Math.sin(t * f.freq * TAU * 0.35 + f.ph);
+      f.vx += ((w * 70 + 10) * f.z + sway * 38 - f.vx) * dt * 1.1;
+      f.vy += ((22 + 26 * f.z) * (0.75 + 0.5 * Math.abs(Math.cos(t * f.freq * TAU * 0.35 + f.ph))) - f.vy) * dt * 1.4;
+      if (touching) {
+        const d2 = near2(f.x, f.y);
+        if (d2 < R2 * 1.4) {
+          const fall = 1 - Math.sqrt(d2 / (R2 * 1.4));
+          f.vx += mvx * fall * 900 * dt * 6;
+          f.vy += mvy * fall * 900 * dt * 6;
+          f.vr += speed * fall * 20 * dt * 6 * Math.sign(f.vr || 1);
+        }
+      }
+      f.vr = clamp(f.vr * (1 - dt * 0.3), -9, 9);
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.rot += f.vr * dt;
+      f.flip += f.vf * dt * (0.6 + w);
+      if (f.y > H + 50 || f.x > W + 80 || f.x < -120 || f.y < -H) this.fallers[i] = this.spawnFaller();
+    }
+
+    // motes drifting in the light
+    for (const p of this.motes) {
+      const w = this.windAt(p.x);
+      const nx = noise.noise2(p.x * 0.004 + p.ph, t * 0.12);
+      const ny = noise.noise2(p.y * 0.004 + 40 + p.ph, t * 0.12);
+      p.vx += (nx * 22 + w * 16 * (0.4 + p.z) - p.vx * 0.7) * dt;
+      p.vy += (ny * 18 - 2.5 - p.vy * 0.7) * dt;
+      if (touching) {
+        const d2 = near2(p.x, p.y);
+        if (d2 < R2 * 2) {
+          const fall = 1 - Math.sqrt(d2 / (R2 * 2));
+          p.vx += mvx * fall * 160 * dt * 4;
+          p.vy += mvy * fall * 160 * dt * 4;
+        }
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.x < -10) p.x = W + 10;
+      if (p.x > W + 10) p.x = -10;
+      if (p.y < -10) p.y = H + 10;
+      if (p.y > H + 10) p.y = -10;
+    }
+
+    // light: shafts brighten and dim as the canopy above shifts
+    const g = this.gust(t);
+    for (const b of this.beams) {
+      const slow = noise.noise1(t * 0.045 + b.seed) * 0.5 + 0.5;
+      const flicker = noise.noise1(t * 1.4 + b.seed * 3) * (0.08 + 0.18 * g);
+      b.I = clamp(b.base * (0.45 + 0.75 * slow) * (1 + flicker), 0, 1);
+      b.ox = b.x0 + this.ox(0.45) + noise.noise1(t * 0.3 + b.seed) * 10 * g;
+      b.oy = -H * 0.15 + this.oy(0.45);
+    }
+    for (const mb of this.mists) {
+      mb.off += (mb.speed + this.windAt(W * 0.5) * mb.speed * 2.2) * dt;
+    }
+
+    m.px = m.x;
+    m.py = m.y;
+    if (this.opts.onAudio && ++this.audioTick % 6 === 0) this.opts.onAudio(g, this.rustle);
+  }
+
+  private ox(z: number) {
+    return -this.par.x * z * 34;
+  }
+
+  private oy(z: number) {
+    return -this.par.y * z * 14;
+  }
+
+  private beamLight(x: number, y: number) {
+    const ca = Math.cos(RAY_ANGLE);
+    const sa = Math.sin(RAY_ANGLE);
+    const L = this.H * 1.7;
+    let sum = 0;
+    for (const b of this.beams) {
+      const px = x - b.ox;
+      const py = y - b.oy;
+      const along = px * ca + py * sa;
+      if (along < 0 || along > L) continue;
+      const perp = (-px * sa + py * ca) / (b.w * 0.5);
+      if (perp > 3 || perp < -3) continue;
+      const v = along / L;
+      sum += b.I * Math.exp(-perp * perp * 2.5) * smoothstep(0, 0.18, v) * (1 - smoothstep(0.45, 1, v));
+    }
+    return sum;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // rendering
+  // -------------------------------------------------------------------------------------------
+
+  private render() {
+    const { ctx, W, H, dpr, t } = this;
+    if (!this.built) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.bg, 0, 0, W, H);
+
+    // far hillside
+    ctx.drawImage(this.farBake, -this.farMargin + this.ox(0.06), this.oy(0.06), W + this.farMargin * 2, H);
+    this.drawMist(this.mists[0]);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(this.midBake, -this.farMargin + this.ox(0.2), this.oy(0.2), W + this.farMargin * 2, H);
+    this.drawMist(this.mists[1]);
+    this.drawLayer(this.layers[0]);
+    this.drawRays(1);
+    this.drawMist(this.mists[2]);
+    this.drawLayer(this.layers[1]);
+    for (const p of this.backPlants) this.drawPlant(p, 0.75);
+    this.drawMist(this.mists[3]);
+    this.drawFallers(false);
+    if (!this.lite) this.drawRays(0.55);
+    this.drawMotes();
+    for (const c of this.canopies) if (c.back) this.drawCanopy(c);
+    for (const tr of this.trunks) this.drawTree(tr, 0.92, this.treeSway(tr));
+    for (const c of this.canopies) if (!c.back) this.drawCanopy(c);
+    for (const p of this.frontPlants) this.drawPlant(p, 0.98);
+    this.drawFallers(true);
+
+    // sun bloom
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "screen";
+    const breathe = 0.75 + 0.25 * (this.noise.noise1(t * 0.05 + 9) * 0.5 + 0.5);
+    const lx = W * 0.08 + this.ox(0.5);
+    const ly = -H * 0.06 + this.oy(0.5);
+    const r = Math.max(W, H) * 0.55;
+    ctx.globalAlpha = 0.5 * breathe;
+    ctx.drawImage(this.glowImg, lx - r, ly - r, r * 2, r * 2);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(this.vignette, 0, 0, W, H);
+
+    if (!this.lite && this.grainPattern) {
+      ctx.globalCompositeOperation = "overlay";
+      ctx.globalAlpha = 0.07;
+      const gx = Math.floor(Math.random() * 160);
+      const gy = Math.floor(Math.random() * 160);
+      ctx.setTransform(1, 0, 0, 1, -gx, -gy);
+      ctx.fillStyle = this.grainPattern;
+      ctx.fillRect(gx, gy, this.canvas.width, this.canvas.height);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    }
+  }
+
+  private drawMist(mb: MistBand) {
+    const { ctx, W, dpr } = this;
+    const w = Math.max(W * mb.scale, 700);
+    const breathe = 0.8 + 0.2 * this.noise.noise1(this.t * 0.07 + mb.seed * 5);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = mb.alpha * breathe;
+    const ox = this.ox(mb.z);
+    let x = -(((mb.off - ox) % w) + w) % w;
+    const y = mb.y - mb.h / 2 + this.oy(mb.z);
+    for (; x < W; x += w) ctx.drawImage(mb.tex, x, y, w + 1, mb.h);
+    ctx.globalAlpha = 1;
+  }
+
+  private treeSway(tr: Tree) {
+    const w = this.windAt(tr.x);
+    const t = this.t;
+    return (
+      tr.flex *
+        (w * 0.9 +
+          0.55 * (0.35 + w) * Math.sin(t * tr.freq * TAU + tr.phase) +
+          0.45 * (0.3 + w) * this.noise.noise1(t * 0.55 + tr.seed)) +
+      tr.s
+    );
+  }
+
+  private drawLayer(L: Layer) {
+    for (const tr of L.trees) this.drawTree(tr, L.z, this.treeSway(tr));
+  }
+
+  /** Draws a sprite bent progressively from its base: piecewise skewed slices keep it continuous. */
+  private drawTree(tr: Tree, z: number, sway: number) {
+    const { ctx, dpr } = this;
+    const sp = tr.sprite;
+    const img = sp.img;
+    const sy = img.height / sp.h;
+    const X = tr.x + this.ox(z) - sp.ax;
+    const baseY = tr.y + this.oy(z);
+    const H = sp.ay; // height above base available in sprite
+    const n = tr.slices;
+    for (let i = 0; i < n; i++) {
+      const h0 = (H * i) / n;
+      const h1 = (H * (i + 1)) / n;
+      const o0 = sway * Math.pow(h0 / H, 1.7);
+      const o1 = sway * Math.pow(h1 / H, 1.7);
+      const k = (o1 - o0) / (h1 - h0);
+      ctx.setTransform(dpr, 0, -k * dpr, dpr, dpr * (o0 + k * (baseY - h0)), 0);
+      const top = sp.ay - h1 - (i === n - 1 ? 0 : 0.75);
+      const bottom = sp.ay - h0 + (i === 0 ? sp.h - sp.ay : 0.75);
+      const srcY = Math.max(0, top);
+      const srcH = bottom - srcY;
+      if (srcH <= 0) continue;
+      ctx.drawImage(img, 0, srcY * sy, img.width, srcH * sy, X, baseY - sp.ay + srcY, sp.w, srcH);
+    }
+  }
+
+  private drawPlant(p: Plant, z: number) {
+    const { ctx, dpr, t } = this;
+    const w = this.windAt(p.x);
+    const sway = p.flex * (w * 0.5 + 0.5 * (0.3 + w) * Math.sin(t * 1.3 + p.phase) + 0.4 * this.noise.noise1(t * 0.9 + p.phase)) + p.s;
+    const sp = p.sprite;
+    const k = sway / sp.ay;
+    const X = p.x + this.ox(z) - sp.ax;
+    const baseY = p.y + this.oy(z);
+    ctx.setTransform(dpr, 0, -k * dpr, dpr, dpr * k * baseY, 0);
+    ctx.drawImage(sp.img, X, baseY - sp.ay, sp.w, sp.h);
+  }
+
+  private drawRays(strength: number) {
+    const { ctx, dpr, H } = this;
+    const R = RAY_ANGLE - Math.PI / 2;
+    const cr = Math.cos(R);
+    const sr = Math.sin(R);
+    const L = H * 1.7;
+    ctx.globalCompositeOperation = "screen";
+    for (const b of this.beams) {
+      ctx.globalAlpha = clamp(b.I * strength, 0, 1);
+      ctx.setTransform(dpr * cr, dpr * sr, -dpr * sr, dpr * cr, dpr * b.ox, dpr * b.oy);
+      ctx.drawImage(this.beamImg, -b.w / 2, 0, b.w, L);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  private drawMotes() {
+    const { ctx, dpr, t } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "lighter";
+    for (const p of this.motes) {
+      const light = this.beamLight(p.x, p.y);
+      const tw = 0.6 + 0.4 * Math.sin(t * (1 + p.z * 2) + p.ph);
+      const a = clamp((0.05 + light * 1.6) * tw, 0, 0.9);
+      if (a < 0.02) continue;
+      ctx.globalAlpha = a;
+      const r = p.r * (1.8 + p.z * 1.6);
+      ctx.drawImage(this.glowImg, p.x - r, p.y - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  private drawLeafSprite(pair: LeafPair, x: number, y: number, a: number, size: number, flip: number) {
+    const { ctx, dpr } = this;
+    const cf = Math.cos(flip);
+    const spr = cf >= 0 ? pair.top : pair.under;
+    const sy = Math.max(0.08, Math.abs(cf));
+    const ca = Math.cos(a) * size * dpr;
+    const sa = Math.sin(a) * size * dpr;
+    ctx.setTransform(ca, sa, -sa * sy, ca * sy, x * dpr, y * dpr);
+    ctx.drawImage(spr.img, 0, -spr.aspect / 2, 1, spr.aspect);
+  }
+
+  private drawCanopy(c: Canopy) {
+    const { ctx, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const buckets = new Map<number, Path2D>();
+    for (const s of c.segs) {
+      const key = Math.round(s.thick * 2) / 2;
+      let p = buckets.get(key);
+      if (!p) buckets.set(key, (p = new Path2D()));
+      p.moveTo(s.x0, s.y0);
+      p.lineTo(s.x1, s.y1);
+    }
+    ctx.strokeStyle = rgba(c.twig);
+    for (const [w, p] of buckets) {
+      ctx.lineWidth = w;
+      ctx.stroke(p);
+    }
+    const atlas = c.back ? this.bgLeaves : this.fgLeaves;
+    for (const l of c.leaves) {
+      const s = c.segs[l.seg];
+      const x = s.x0 + (s.x1 - s.x0) * l.t;
+      const y = s.y0 + (s.y1 - s.y0) * l.t;
+      this.drawLeafSprite(atlas[l.tone][l.shape], x, y, s.a + l.rel + l.theta, l.size, l.flip);
+    }
+  }
+
+  private drawFallers(near: boolean) {
+    const { ctx } = this;
+    for (const f of this.fallers) {
+      if (f.z >= 1 !== near) continue;
+      ctx.globalAlpha = near ? 1 : 0.55 + f.z * 0.4;
+      this.drawLeafSprite(this.fallLeaves[f.sprite], f.x, f.y, f.rot, f.size, f.flip);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
