@@ -34,6 +34,8 @@ export default function Home() {
   const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   const [panel, setPanel] = useState<PanelState | null>(null);
   const [closeSignal, setCloseSignal] = useState(0);
+  // the closing glass is landing on its tag: show the tag so the two cross-fade
+  const [landing, setLanding] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const sceneRef = useRef<ForestScene | null>(null);
   const anchors = useRef<Partial<Record<HeroId, HTMLDivElement | null>>>({});
@@ -64,6 +66,7 @@ export default function Home() {
   });
 
   const open = useCallback((next: PanelState) => {
+    setLanding(false);
     setPanel(next);
     setHash(hashFor(next));
   }, []);
@@ -73,6 +76,7 @@ export default function Home() {
     const sync = () => {
       const p = panelFromHash(window.location.hash);
       if (p) returnFocus.current = p.id;
+      if (p) setLanding(false);
       if (p) setPanel(p);
       else setCloseSignal((n) => n + 1);
     };
@@ -86,9 +90,23 @@ export default function Home() {
     return () => window.removeEventListener("hashchange", sync);
   }, []);
 
-  const origin = useCallback((id: HeroId) => tags.current[id]?.getBoundingClientRect() ?? null, []);
+  const origin = useCallback(
+    (id: HeroId) => {
+      const tag = tags.current[id];
+      if (!tag) return null;
+      // the tag's size and place without its tilt, plus the tilt, so the glass can land on it exactly
+      const r = tag.getBoundingClientRect();
+      const w = tag.offsetWidth;
+      const h = tag.offsetHeight;
+      const tilt = size ? (heroLayout(size.W, size.H).find((p) => p.id === id)?.tilt ?? 0) : 0;
+      return { rect: new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h), tilt };
+    },
+    [size],
+  );
+  const onLanding = useCallback(() => setLanding(true), []);
 
   const onClosed = useCallback(() => {
+    setLanding(false);
     setPanel(null);
     setHash("");
   }, []);
@@ -133,7 +151,7 @@ export default function Home() {
         <nav className="stage-trees" aria-label="Sections">
           {places.map((p, i) => {
             const h = HEROES[i];
-            const isOpen = panel?.id === h.id;
+            const isOpen = panel?.id === h.id && !landing;
             return (
               <div
                 key={h.id}
@@ -188,6 +206,7 @@ export default function Home() {
             returnFocus.current = next.id;
             open(next);
           }}
+          onLanding={onLanding}
           onClosed={onClosed}
           onNavigate={(topic) => setHash(`experience-${topic}`)}
         />

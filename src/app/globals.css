@@ -530,14 +530,17 @@ body {
 /* ==========================================================================
    The glass panel that grows out of a tree's tag
    ========================================================================== */
+/* The panel hangs from a fixed top edge, so switching sections only grows or shrinks it downward
+   and sideways; the tabs never jump. */
 .pn-layer {
+  --pn-top: clamp(1rem, 7vh, 4.5rem);
   position: fixed;
   inset: 0;
   z-index: 30;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 1rem;
+  padding: var(--pn-top) 1rem 1rem;
 }
 .pn-layer.is-closing {
   pointer-events: none;
@@ -562,25 +565,43 @@ body {
   flex-direction: column;
   width: 100%;
   max-width: 48rem;
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(100dvh - var(--pn-top) - 1rem);
   border-radius: 22px;
   color: #e9efe3;
   outline: none;
-  transition: max-width 0.5s cubic-bezier(0.2, 0.8, 0.22, 1);
+}
+/* The glass is its own layer so it can grow or shrink between sections while the content
+   is already laid out at its final size. */
+.pn-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  pointer-events: none;
+}
+.pn-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
 }
 .pn-dialog.is-wide {
   max-width: 72rem;
 }
 .pn-head {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 1rem 0.85rem 1.35rem;
+  justify-content: center;
+  padding: 1rem 3.6rem 0.85rem;
   border-bottom: 1px solid rgba(214, 236, 200, 0.1);
 }
 .pn-tabs {
   position: relative;
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   gap: 0.4rem;
   overflow-x: auto;
@@ -593,7 +614,10 @@ body {
   flex: none;
 }
 .pn-close {
-  flex: none;
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 2.2rem;
@@ -622,14 +646,20 @@ body {
 }
 @media (max-width: 640px) {
   .pn-layer {
-    padding: 0.5rem;
+    --pn-top: 0.5rem;
+    padding: var(--pn-top) 0.5rem 0.5rem;
   }
-  .pn-dialog {
-    max-height: calc(100dvh - 1rem);
+  .pn-dialog,
+  .pn-surface {
     border-radius: 18px;
   }
   .pn-head {
-    padding: 0.75rem 0.6rem 0.7rem 0.75rem;
+    justify-content: flex-start;
+    padding: 0.75rem 3rem 0.7rem 0.75rem;
+  }
+  .pn-close {
+    top: 0.75rem;
+    right: 0.6rem;
   }
   .pn-tabs {
     gap: 0.25rem;
