@@ -39,6 +39,7 @@ export const VIDEOS: CreativeVideo[] = [
   {
     title: "East Asia Vlog",
     url: "https://drive.google.com/file/d/1y8bpl6BBVWwXGXaAW6FDaEnGX0WCn-Jr/view",
+    note: "My travels in South Korea, Taiwan, and Hong Kong.",
   },
 ];
 
