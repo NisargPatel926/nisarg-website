@@ -46,6 +46,7 @@ export default function TreePanel({
   reducedMotion,
   onChange,
   onLanding,
+  onClosing,
   onClosed,
   onNavigate,
 }: {
@@ -58,11 +59,14 @@ export default function TreePanel({
   onChange: (next: PanelState) => void;
   /** the closing glass has nearly reached the tag: show the tag again so the two cross-fade */
   onLanding: () => void;
+  /** the panel has started to close */
+  onClosing?: () => void;
   onClosed: () => void;
   onNavigate: (topic: string) => void;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
+  const woodRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -95,18 +99,29 @@ export default function TreePanel({
     }
     const to = dialog.getBoundingClientRect();
     ghost.style.display = "block";
-    const g = ghost.animate([{ ...rectFrames(from, 10), opacity: 0.9 }, { ...rectFrames(to, 22), opacity: 1, offset: 0.78 }, { ...rectFrames(to, 22), opacity: 0 }], {
+    // The ghost grows (eased) for the first 78%, then stays put and opaque while the panel fades in
+    // on top of it, so nothing behind ever shows through. It's removed once the panel is fully in.
+    const g = ghost.animate(
+      [
+        { ...rectFrames(from, 7), easing: EASE },
+        { ...rectFrames(to, 22), offset: 0.78 },
+        { ...rectFrames(to, 22) },
+      ],
+      { duration: MORPH_MS + 160, fill: "forwards" },
+    );
+    // it leaves the tree as the wooden sign and turns into the journal on the way
+    woodRef.current?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.04 }, { opacity: 0, offset: 0.28 }, { opacity: 0 }], {
       duration: MORPH_MS + 160,
-      easing: EASE,
       fill: "forwards",
     });
     dialog.animate(
       [
         { opacity: 0, transform: "translateY(10px)" },
-        { opacity: 0, transform: "translateY(10px)", offset: 0.6 },
+        { opacity: 0, transform: "translateY(10px)", offset: 0.6, easing: "ease-out" },
+        { opacity: 1, transform: "none", offset: 0.97 },
         { opacity: 1, transform: "none" },
       ],
-      { duration: MORPH_MS + 160, easing: "ease-out" },
+      { duration: MORPH_MS + 160 },
     );
     scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MORPH_MS, easing: "ease-out" });
     g.onfinish = () => {
@@ -122,6 +137,7 @@ export default function TreePanel({
     if (closing.current) return;
     closing.current = true;
     setPhase("closing");
+    onClosing?.();
     const dialog = dialogRef.current;
     const ghost = ghostRef.current;
     const scrim = scrimRef.current;
@@ -144,18 +160,23 @@ export default function TreePanel({
     const g = ghost.animate(
       [
         { ...rectFrames(from, 22), rotate: "0deg", opacity: 1, easing: EASE },
-        { ...rectFrames(to, 12), rotate: `${target.tilt}deg`, opacity: 1, offset: 0.8, easing: "linear" },
-        { ...rectFrames(to, 12), rotate: `${target.tilt}deg`, opacity: 0 },
+        { ...rectFrames(to, 7), rotate: `${target.tilt}deg`, opacity: 1, offset: 0.8, easing: "linear" },
+        { ...rectFrames(to, 7), rotate: `${target.tilt}deg`, opacity: 0 },
       ],
       { duration: total, fill: "forwards" },
     );
+    // and it turns back into wood just before it lands on the sign
+    woodRef.current?.animate([{ opacity: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 1, offset: 0.74 }, { opacity: 1 }], {
+      duration: total,
+      fill: "forwards",
+    });
     // the tag starts fading back in just before the glass arrives, so the board never blinks out
     const landing = window.setTimeout(onLanding, total * 0.68);
     g.onfinish = () => {
       window.clearTimeout(landing);
       onClosed();
     };
-  }, [onClosed, onLanding, origin, reducedMotion, state.id]);
+  }, [onClosed, onClosing, onLanding, origin, reducedMotion, state.id]);
 
   const firstSignal = useRef(closeSignal);
   useEffect(() => {
@@ -267,7 +288,9 @@ export default function TreePanel({
   return (
     <div className={`pn-layer is-${phase}`}>
       <div ref={scrimRef} className="pn-scrim" onClick={close} aria-hidden="true" />
-      <div ref={ghostRef} className="pn-ghost forest-glass" aria-hidden="true" />
+      <div ref={ghostRef} className="pn-ghost forest-glass" aria-hidden="true">
+        <div ref={woodRef} className="pn-ghost-wood tree-wood" />
+      </div>
       <div
         ref={dialogRef}
         className={`pn-dialog ${wide ? "is-wide" : ""}`}
@@ -310,16 +333,7 @@ export default function TreePanel({
                   onClick={() => go(h.id)}
                 >
                   <SeasonIcon season={h.season} />
-                  {h.short ? (
-                    <>
-                      <span className="tab-long">{h.label}</span>
-                      <span className="tab-short" aria-hidden="true">
-                        {h.short}
-                      </span>
-                    </>
-                  ) : (
-                    h.label
-                  )}
+                  {h.label}
                 </button>
               ))}
             </div>

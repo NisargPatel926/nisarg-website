@@ -2,9 +2,7 @@
 
 import { useState } from "react";
 import { ART, CreativeArt, CreativeVideo, VIDEOS } from "./creative";
-
-/** Files in /public live under the site's base path (e.g. /nisarg-website on GitHub Pages). */
-const asset = (src: string) => (src.startsWith("/") ? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${src}` : src);
+import { asset } from "./journal";
 
 type Source =
   | { kind: "youtube"; id: string }

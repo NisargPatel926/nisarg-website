@@ -5,13 +5,15 @@ import GatewayDemo from "./GatewayDemo";
 import ModelLaunches from "./ModelLaunches";
 import OrchestrateDemo from "./OrchestrateDemo";
 import { BobPackages, CustomRuntimes, GovernanceHub, PricingGTM, SeaStraws, StrategyOps, WeaveGrid } from "./Visuals";
-import { Metric } from "./ui";
+import { Figures, Specimen } from "../site/journal";
 import MorphIndicator from "../nav/MorphIndicator";
 
 interface Project {
   id: string;
   label: string;
   headline: string;
+  /** More of the story from the resume; **figures** are bolded. */
+  detail?: string;
   metrics?: [string, string][];
   view: () => React.ReactNode;
 }
@@ -46,6 +48,7 @@ export const CATEGORIES: Category[] = [
             label: "Premium packages",
             headline:
               "Incubating an SAP ABAP premium package for IBM Bob, IBM's agentic AI coding platform, and defining product strategy across its premium packages.",
+            detail: "Partnering with engineering, marketing, and sales on positioning, pricing, and launch benchmarks.",
             view: () => <BobPackages />,
           },
         ],
@@ -62,6 +65,7 @@ export const CATEGORIES: Category[] = [
             label: "Agent monitoring",
             headline:
               "Led the redesign of agent monitoring in watsonx Orchestrate, delivering LLM-as-a-Judge quality metrics and trace-level drill-down.",
+            detail: "Built with engineering and design: an LLM judge scores the quality of each agent's answers, and any conversation can be opened down to its individual trace.",
             metrics: [["~20%", "more weekly active usage of the monitoring dashboard"]],
             view: () => <OrchestrateDemo />,
           },
@@ -86,6 +90,8 @@ export const CATEGORIES: Category[] = [
             label: "Model launches",
             headline:
               "Owned the inference API roadmap: prioritized model releases and partnerships on enterprise demand, pipeline and competitive gaps, and coordinated each launch.",
+            detail: "Each launch was coordinated across engineering, legal, marketing, and sales enablement.",
+            metrics: [["1100%", "growth in token usage on the inference API"]],
             view: () => <ModelLaunches />,
           },
           {
@@ -113,6 +119,7 @@ export const CATEGORIES: Category[] = [
             label: "Pricing & GTM",
             headline:
               "Defined pricing and go-to-market strategy for watsonx's LLM portfolio, backed by cost-per-token GPU benchmarking.",
+            detail: "Developed small-model messaging for enterprise buyers, adopted by sales and marketing for enablement and demos.",
             view: () => <PricingGTM />,
           },
         ],
@@ -292,19 +299,29 @@ export default function ExperienceExplorer({
             ))}
           </div>
         )}
-        <div className="xp-headline">
-          <p>{project.headline}</p>
+        <article key={`${role.id}-${project.id}`} className="xp-entry">
+          <div className="xp-entry-text">
+            <p className="xp-entry-headline">{project.headline}</p>
+            {project.detail && (
+              <p className="xp-entry-detail">
+                <Figures text={project.detail} />
+              </p>
+            )}
+          </div>
           {project.metrics && (
-            <div className="xp-metrics xp-metrics-inline">
-              {project.metrics.map(([v, l]) => (
-                <Metric key={l} value={v} label={l} />
+            <div className="xp-entry-specimens">
+              {project.metrics.map(([v, l], i) => (
+                <Specimen key={l} no={i + 1} value={v} label={l} />
               ))}
             </div>
           )}
-        </div>
-        <div key={project.id} className="xp-view">
+        </article>
+        <figure key={project.id} className="xp-view xp-plate">
+          <figcaption className="xp-plate-cap">
+            <span className="xp-plate-no">Plate</span> A sketch of the work. Try it out.
+          </figcaption>
           {project.view()}
-        </div>
+        </figure>
       </div>
 
       <div className="xp-hint">

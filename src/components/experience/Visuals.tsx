@@ -226,7 +226,7 @@ export function SeaStraws() {
       <div className="xp-metrics">
         <Metric value="600+" label="clients nationwide" />
         <Metric value="$250K" label="pre-seed · Quake Capital" />
-        <Metric value="$50K" label="NYU Stern Social Venture Prize" />
+        <Metric value="$50K" label="Grand Prize · NYU Entrepreneurs Challenge" />
         <Metric value="243" label="teams in the challenge" />
       </div>
       <div className="xp-flow-label">In the press</div>

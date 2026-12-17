@@ -1,5 +1,5 @@
 /**
- * Creative Pursuits: videos and art, shown on the autumn tree.
+ * Creative: videos and art, shown on the autumn tree.
  *
  * To add a video, put an entry in VIDEOS. `url` can be:
  *   - a YouTube link (https://www.youtube.com/watch?v=… or https://youtu.be/…)
