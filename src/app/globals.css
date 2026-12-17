@@ -823,6 +823,10 @@ body {
   grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
   gap: 1rem;
 }
+/* A single video gets the panel's full width. */
+.cr-videos:has(> .cr-video:only-child) {
+  grid-template-columns: 1fr;
+}
 .cr-frame {
   position: relative;
   aspect-ratio: 16 / 9;
