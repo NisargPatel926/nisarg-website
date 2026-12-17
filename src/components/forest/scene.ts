@@ -17,7 +17,9 @@ import {
   makeTrunk,
   paintBroadleaf,
   paintConifer,
+  TrunkSprite,
 } from "./sprites";
+import { HEROES, HeroId, HeroPlace, Species, heroLayout, isNarrow } from "./heroes";
 
 // ---------------------------------------------------------------------------------------------
 // Palette (teal morning mist, backlit greens, autumn accents)
@@ -60,6 +62,23 @@ const fgTone = (i: number): RGB => {
     : mix([70, 124, 36], [192, 228, 96], (t - 0.5) * 2);
 };
 
+/** Leaf colours for each section tree, dark (shade) .. mid .. light (backlit). */
+const SPECIES_LEAVES: Record<Species, { ramp: [RGB, RGB, RGB]; shapes: LeafShape[]; size: number; twig: RGB }> = {
+  birch: { ramp: [[34, 60, 22], [118, 160, 50], [218, 236, 124]], shapes: ["ovate", "broad"], size: 22, twig: [46, 40, 36] },
+  oak: { ramp: [[14, 34, 16], [52, 98, 34], [156, 200, 80]], shapes: ["oak", "oak"], size: 30, twig: [30, 26, 20] },
+  maple: { ramp: [[86, 24, 14], [198, 74, 30], [250, 186, 66]], shapes: ["maple", "maple"], size: 32, twig: [40, 30, 24] },
+  cherry: { ramp: [[132, 70, 92], [230, 160, 186], [255, 234, 242]], shapes: ["blossom", "blossom"], size: 21, twig: [54, 30, 26] },
+};
+const BARK_OF: Record<Species, RGB> = {
+  birch: [224, 220, 206],
+  oak: [74, 66, 56],
+  maple: [104, 98, 88],
+  cherry: [98, 52, 44],
+};
+
+/** Fresh birch leaves catch the light; the old oak stays deep and shady. */
+const HERO_TONE_LIFT: Record<HeroId, number> = { about: 0.1, experience: -0.08, projects: 0.04, contact: 0.06 };
+
 const SEED = 20261216;
 /** Light comes from the upper left. */
 const LIGHT = -1;
@@ -71,6 +90,15 @@ const TAU = Math.PI * 2;
 
 interface Tree {
   sprite: Sprite;
+  /** depth for parallax; trunks default to 0.92 */
+  z?: number;
+  /** set on the four trees that hold a section */
+  hero?: HeroId;
+  place?: HeroPlace;
+  /** 0..1, eases towards 1 while the tree is hovered or focused */
+  hl?: number;
+  /** current sway at the top, cached each frame */
+  sw?: number;
   x: number;
   y: number;
   flex: number;
@@ -131,6 +159,13 @@ interface Canopy {
   leaves: Leaf[];
   twig: RGB;
   back: boolean;
+  atlas: LeafPair[][];
+  /** colour of the thickest limbs (bark); thin twigs use `twig` */
+  limb?: RGB;
+  /** the trunk this canopy grows from, so it follows the trunk's sway */
+  tree?: Tree;
+  above?: number;
+  hero?: HeroId;
 }
 
 interface Plant {
@@ -157,6 +192,8 @@ interface Faller {
   z: number;
   ph: number;
   freq: number;
+  /** a leaf from one of the section trees instead of the usual autumn mix */
+  pair?: LeafPair;
 }
 
 interface Mote {
@@ -202,6 +239,15 @@ export interface ForestSceneOptions {
   onReady?: () => void;
   /** Called a few times a second with the gust strength and how much the cursor is rustling leaves (0..1). */
   onAudio?: (wind: number, rustle: number) => void;
+  /** Called with the size the forest was laid out for, whenever it is (re)built. */
+  onLayout?: (W: number, H: number) => void;
+}
+
+interface Ceiling {
+  img: HTMLCanvasElement;
+  margin: number;
+  h: number;
+  z: number;
 }
 
 const LEAF_K = (TAU * 2.1) ** 2;
@@ -243,6 +289,10 @@ export class ForestScene {
   private trunks: Tree[] = [];
   private canopies: Canopy[] = [];
   private fgLeaves: LeafPair[][] = [];
+  private speciesLeaves: Partial<Record<Species, LeafPair[][]>> = {};
+  private ceilings: Ceiling[] = [];
+  private focus: HeroId | null = null;
+  private anchors: Partial<Record<HeroId, HTMLElement>> = {};
   private bgLeaves: LeafPair[][] = [];
   private fallLeaves: LeafPair[] = [];
   private fallers: Faller[] = [];
@@ -293,6 +343,57 @@ export class ForestScene {
     window.removeEventListener("pointerdown", this.onPointer);
     document.documentElement.removeEventListener("pointerleave", this.onLeave);
     window.removeEventListener("blur", this.onLeave);
+  }
+
+  /** Lights up a section tree (or none) and gives its leaves a shake. */
+  setFocus(id: HeroId | null) {
+    if (id === this.focus) return;
+    this.focus = id;
+    if (id) this.shake(id, 1);
+    if (!this.running && this.built) {
+      for (const tr of this.trunks) if (tr.hero) tr.hl = tr.hero === id ? 1 : 0;
+      this.render();
+    }
+  }
+
+  /** A bigger shake, for when a tree is picked: some leaves let go. */
+  pick(id: HeroId) {
+    this.shake(id, 1.8);
+  }
+
+  /** Elements (the glass tags) to keep pinned to each section tree as it sways and parallaxes. */
+  setAnchors(map: Partial<Record<HeroId, HTMLElement>>) {
+    this.anchors = map;
+    if (this.built) this.placeAnchors();
+  }
+
+  private shake(id: HeroId, amount: number) {
+    if (this.opts.reducedMotion || !this.built) return;
+    const rng = Math.random;
+    for (const c of this.canopies) {
+      if (c.hero !== id) continue;
+      for (const s of c.segs) s.omega += (rng() - 0.5) * 2.4 * amount;
+      for (const l of c.leaves) {
+        l.flipV += l.sign * l.sens * range(rng, 6, 16) * amount;
+        l.omega += (rng() - 0.5) * 6 * amount;
+      }
+      const n = Math.round(2 + amount * 3);
+      for (let i = 0; i < n && c.leaves.length; i++) {
+        const l = c.leaves[Math.floor(rng() * c.leaves.length)];
+        const s = c.segs[l.seg];
+        const f = this.spawnFaller();
+        f.x = lerp(s.x0, s.x1, l.t);
+        f.y = lerp(s.y0, s.y1, l.t);
+        f.z = range(rng, 1, 1.15);
+        f.size = l.size * 0.9;
+        f.vx = (rng() - 0.5) * 60;
+        f.vy = 10;
+        f.pair = c.atlas[Math.min(c.atlas.length - 1, 3 + Math.floor(rng() * 3))][l.shape];
+        // reuse a slot so the count stays fixed
+        this.fallers[Math.floor(rng() * this.fallers.length)] = f;
+      }
+    }
+    this.rustle = Math.max(this.rustle, 0.35 * amount);
   }
 
   private onResize = () => {
@@ -391,9 +492,11 @@ export class ForestScene {
     this.buildPlants(rng, res);
     this.buildTrunks(rng, res);
     this.buildLeafSprites(rng);
+    this.buildCeilings(rng);
     this.buildCanopies(rng);
     this.buildParticles(rng);
     this.built = true;
+    this.opts.onLayout?.(W, H);
   }
 
   private buildBackground() {
@@ -626,34 +729,146 @@ export class ForestScene {
 
   private buildTrunks(rng: Rng, res: number) {
     const { W, H, noise } = this;
-    const narrow = W < 720;
-    const defs = [
-      { x: narrow ? W * 0.02 : W * 0.055, w: clamp(W * 0.052, 34, 108) },
-      { x: narrow ? W * 0.985 : W * 0.925, w: clamp(W * 0.042, 30, 92) },
-    ];
-    if (!narrow) defs.push({ x: W * 0.78, w: clamp(W * 0.022, 18, 44) });
-    this.trunks = defs.map((d, i) => ({
-      sprite: makeTrunk(rng, noise, {
-        h: H * 1.12,
-        w: d.w,
-        res,
-        bark: i === 2 ? mix(BARK, HAZE, 0.25) : BARK,
-        light: LIGHT,
-        haze: HAZE,
-        hazeAmt: i === 2 ? 0.16 : 0.03,
-        blur: 0,
-        lean: range(rng, -0.02, 0.02),
-      }),
-      x: d.x,
-      y: H * 1.06,
-      flex: i === 2 ? 1.2 : 0.6,
-      freq: 0.18,
-      phase: rng() * TAU,
-      seed: rng() * 100,
-      slices: 4,
-      s: 0,
-      sv: 0,
-    }));
+    // the four section trees: different species, rooted in the ground, rising up into the canopy
+    this.trunks = heroLayout(W, H).map((place, i) => {
+      const species = HEROES[i].species;
+      const h = place.baseY + H * 0.16;
+      return {
+        sprite: makeTrunk(rng, noise, {
+          h,
+          w: place.w,
+          res,
+          bark: BARK_OF[species],
+          light: LIGHT,
+          haze: HAZE,
+          hazeAmt: 0.05,
+          blur: 0,
+          lean: range(rng, -0.012, 0.012),
+          kind: species,
+          roots: species === "oak" ? 1 : species === "birch" ? 0.45 : 0.75,
+        }),
+        x: place.x,
+        y: place.baseY,
+        z: 0.92,
+        hero: place.id,
+        place,
+        hl: 0,
+        sw: 0,
+        flex: species === "birch" ? 1.1 : 0.6,
+        freq: 0.18,
+        phase: rng() * TAU,
+        seed: rng() * 100,
+        slices: 6,
+        s: 0,
+        sv: 0,
+      } as Tree;
+    });
+    // out-of-focus trunks right in front of us at the edges of wide screens
+    if (W >= 1000) {
+      for (const side of [-1, 1]) {
+        const w = clamp(W * 0.06, 70, 140);
+        this.trunks.push({
+          sprite: makeTrunk(rng, noise, {
+            h: H * 1.2,
+            w,
+            res: Math.min(res, 1),
+            bark: mix(BARK, [10, 14, 12], 0.35),
+            light: LIGHT,
+            haze: HAZE,
+            hazeAmt: 0,
+            blur: 2.5,
+            lean: side * 0.01,
+            roots: 0.4,
+          }),
+          x: side < 0 ? -w * 0.15 : W + w * 0.15,
+          y: H * 1.08,
+          z: 1.05,
+          flex: 0.3,
+          freq: 0.15,
+          phase: rng() * TAU,
+          seed: rng() * 100,
+          slices: 4,
+          s: 0,
+          sv: 0,
+        });
+      }
+    }
+  }
+
+  /** Two baked layers of dense leaves across the top of the screen, with gaps where the sky shows. */
+  private buildCeilings(rng: Rng) {
+    const { W, H, noise, unit } = this;
+    const narrow = isNarrow(W);
+    const make = (far: boolean): Ceiling => {
+      const margin = 60;
+      const cw = W + margin * 2;
+      const ch = Math.round(H * (narrow ? 0.34 : 0.4));
+      const res = Math.min(window.devicePixelRatio || 1, far ? 1 : 1.5);
+      const { c, ctx } = makeCanvas(cw * res, ch * res);
+      const seed = far ? 11.3 : 4.7;
+      // the lower edge of the leaf mass: high over the clearing in the middle, lower at the sides
+      const edge = (x: number) => {
+        const sx = clamp((x - margin) / W, 0, 1);
+        const side = Math.pow(Math.abs(sx - 0.5) * 2, 1.4);
+        const n = noise.fbm1(x * 0.006 + seed, 3);
+        return H * ((narrow ? 0.1 : 0.12) + side * (narrow ? 0.12 : 0.26) + n * 0.08) * (far ? 0.8 : 1);
+      };
+      // twigs that hold it up
+      ctx.setTransform(res, 0, 0, res, 0, 0);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = rgba(far ? mix(TWIG, HAZE, 0.5) : TWIG, far ? 0.7 : 0.9);
+      for (let i = 0; i < cw / 60; i++) {
+        let x = rng() * cw;
+        let y = rng() * edge(x) * 0.6;
+        let a = Math.PI / 2 + range(rng, -1.1, 1.1);
+        let w = range(rng, 1.2, 3.5) * unit;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 8; k++) {
+          a += range(rng, -0.3, 0.3);
+          x += Math.cos(a) * 18 * unit;
+          y += Math.sin(a) * 12 * unit;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineWidth = w;
+        ctx.stroke();
+        w *= 0.7;
+      }
+      const atlas = far ? this.bgLeaves : this.fgLeaves;
+      const size = (far ? 17 : 25) * unit;
+      const n = Math.round(((cw * ch) / (size * size)) * (far ? 4.2 : 5.5));
+      for (let i = 0; i < n; i++) {
+        const x = rng() * cw;
+        const y = Math.pow(rng(), 1.15) * ch;
+        const e = edge(x);
+        if (y > e && rng() > Math.exp(-(y - e) / (size * 1.2))) continue;
+        const gap = noise.fbm2(x * 0.0075 + seed, y * 0.011, 3);
+        if (gap > 0.26 && rng() < 0.92) continue;
+        const sx = (x - margin) / W;
+        // dense leaf mass is dark from below; leaves at the edge of a gap catch the light
+        const lightness =
+          0.04 + smoothstep(-0.12, 0.26, gap) * 0.7 + clamp(1 - sx * 1.4, 0, 1) * 0.22 + (y / Math.max(1, e)) * 0.1 + (rng() - 0.5) * 0.4 + (far ? 0.1 : 0);
+        const tone = clamp(Math.floor(lightness * FG_TONES), 0, FG_TONES - 1);
+        const pair = atlas[tone][rng() < 0.45 ? 0 : 1];
+        const spr = rng() < 0.7 ? pair.top : pair.under;
+        const a = Math.PI / 2 + range(rng, -1.3, 1.3);
+        const s = size * range(rng, 0.7, 1.2);
+        const sy = range(rng, 0.45, 1);
+        const ca = Math.cos(a) * s * res;
+        const sa = Math.sin(a) * s * res;
+        ctx.setTransform(ca, sa, -sa * sy, ca * sy, x * res, y * res);
+        ctx.drawImage(spr.img, 0, -spr.aspect / 2, 1, spr.aspect);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (far) {
+        ctx.globalCompositeOperation = "source-atop";
+        ctx.fillStyle = rgba(HAZE, 0.3);
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.globalCompositeOperation = "source-over";
+      }
+      return { img: far ? blurred(c, 1.4 * res) : c, margin, h: ch, z: far ? 0.62 : 0.88 };
+    };
+    this.ceilings = [make(true), make(false)];
   }
 
   private buildLeafSprites(rng: Rng) {
@@ -675,6 +890,21 @@ export class ForestScene {
         })),
       );
     }
+    for (const sp of Object.keys(SPECIES_LEAVES) as Species[]) {
+      const def = SPECIES_LEAVES[sp];
+      const tones: LeafPair[][] = [];
+      for (let t = 0; t < FG_TONES; t++) {
+        const f = t / (FG_TONES - 1);
+        const col = f < 0.5 ? mix(def.ramp[0], def.ramp[1], f * 2) : mix(def.ramp[1], def.ramp[2], (f - 0.5) * 2);
+        tones.push(
+          def.shapes.map((s) => ({
+            top: makeLeaf(rng, s, col, { backlit: f, px: 96 }),
+            under: makeLeaf(rng, s, col, { underside: true, px: 96 }),
+          })),
+        );
+      }
+      this.speciesLeaves[sp] = tones;
+    }
     for (const col of FALL_TONES) {
       for (const s of shapes) {
         this.fallLeaves.push({
@@ -686,39 +916,74 @@ export class ForestScene {
   }
 
   private buildCanopies(rng: Rng) {
-    const { W, H, unit } = this;
-    const u = unit;
-    const narrow = W < 720;
-    const [tl, tr] = this.trunks;
-    const defs: { x: number; y: number; a: number; len: number; th: number; leaf: number; back: boolean; z: number }[] = [
+    const { W, H, unit: u } = this;
+    const narrow = isNarrow(W);
+    this.canopies = [
       // back canopy: hazier, smaller leaves, spanning the top
-      { x: -W * 0.04, y: H * 0.02, a: -0.12, len: W * 0.6, th: 9 * u, leaf: 20 * u, back: true, z: 0.85 },
-      { x: W * 1.04, y: -H * 0.02, a: Math.PI + 0.16, len: W * 0.55, th: 9 * u, leaf: 20 * u, back: true, z: 0.85 },
-      { x: W * 0.42, y: -H * 0.08, a: Math.PI / 2 - 0.55, len: H * 0.42, th: 6 * u, leaf: 18 * u, back: true, z: 0.85 },
-      // front canopy: grows out of the foreground trunks and in from the edges
-      { x: tl.x, y: H * 0.2, a: -0.4, len: W * (narrow ? 0.7 : 0.42), th: 13 * u, leaf: 34 * u, back: false, z: 0.95 },
-      { x: tr.x, y: H * 0.1, a: Math.PI + 0.3, len: W * (narrow ? 0.65 : 0.4), th: 12 * u, leaf: 34 * u, back: false, z: 0.95 },
-      { x: W * 0.68, y: -H * 0.1, a: Math.PI / 2 + 0.45, len: H * 0.34, th: 7 * u, leaf: 32 * u, back: false, z: 1 },
-      { x: tl.x, y: H * 0.62, a: -0.05, len: W * (narrow ? 0.35 : 0.18), th: 6 * u, leaf: 30 * u, back: false, z: 0.95 },
-      { x: tr.x, y: H * 0.72, a: Math.PI + 0.12, len: W * (narrow ? 0.3 : 0.15), th: 5 * u, leaf: 30 * u, back: false, z: 0.95 },
+      this.growCanopy(rng, -W * 0.04, H * 0.02, -0.12, W * 0.55, 9 * u, 20 * u, true, 0.85),
+      this.growCanopy(rng, W * 1.04, -H * 0.02, Math.PI + 0.16, W * 0.5, 9 * u, 20 * u, true, 0.85),
+      this.growCanopy(rng, W * 0.46, -H * 0.08, Math.PI / 2 - 0.55, H * 0.3, 6 * u, 18 * u, true, 0.85),
     ];
-    this.canopies = defs.map((d) => this.growCanopy(rng, d.x, d.y, d.a, d.len, d.th, d.leaf, d.back, d.z));
+    // each section tree reaches its limbs out into the canopy
+    for (const tr of this.trunks) {
+      if (!tr.hero || !tr.place) continue;
+      const species = HEROES.find((h) => h.id === tr.hero)!.species;
+      const def = SPECIES_LEAVES[species];
+      const sp = tr.sprite as TrunkSprite;
+      const reach = Math.max(W * (narrow ? 0.26 : 0.15), H * 0.17);
+      const spreadF = species === "oak" ? 1.25 : species === "birch" ? 0.8 : 1;
+      const lo = narrow ? 0.85 : 0.7;
+      const limbs = [
+        { above: H * range(rng, lo + 0.08, lo + 0.13), side: -1, len: reach * spreadF },
+        { above: H * range(rng, lo + 0.19, lo + 0.25), side: 1, len: reach * spreadF * 1.05 },
+        { above: H * range(rng, lo, lo + 0.05), side: rng() < 0.5 ? -1 : 1, len: reach * 0.6 * spreadF },
+      ];
+      if (species === "oak" && !narrow) limbs.push({ above: H * 0.62, side: 1, len: reach * 0.55 });
+      for (const l of limbs) {
+        const half = sp.halfAt(l.above);
+        const ax = tr.x + sp.centerAt(l.above) + l.side * half * 0.55;
+        const ay = tr.y - l.above;
+        // birches reach up, oaks spread wide
+        const lift = species === "birch" ? 0.95 : species === "oak" ? 0.35 : 0.6;
+        const a = l.side < 0 ? -Math.PI + lift : -lift;
+        const c = this.growCanopy(rng, ax, ay, a, l.len, half * 0.42, def.size * u, false, tr.z ?? 0.92, this.speciesLeaves[species]!, def.twig);
+        c.tree = tr;
+        c.limb = mix(BARK_OF[species], [8, 10, 8], species === "birch" ? 0.12 : 0.2);
+        c.above = l.above;
+        c.hero = tr.hero;
+        this.canopies.push(c);
+      }
+    }
     // assign leaf tones from where they ended up in the light
     for (const c of this.canopies) {
       this.poseCanopy(c, 0, 0);
+      const levels = c.atlas.length;
       for (const l of c.leaves) {
         const s = c.segs[l.seg];
         const x = lerp(s.x0, s.x1, l.t);
         const y = lerp(s.y0, s.y1, l.t);
         const d = Math.hypot(x - W * 0.1, y + H * 0.1) / Math.hypot(W, H);
         const patch = this.noise.fbm2(x * 0.006, y * 0.006, 3);
-        const b = 0.95 - d * 0.75 + patch * 0.6 + (rng() - 0.5) * 0.35 + (y < H * 0.25 ? 0.12 : -0.05);
-        l.tone = clamp(Math.floor(b * FG_TONES), 0, FG_TONES - 1);
+        const b = 0.95 - d * 0.75 + patch * 0.6 + (rng() - 0.5) * 0.35 + (y < H * 0.25 ? 0.12 : -0.05) + (c.hero ? HERO_TONE_LIFT[c.hero] : 0);
+        l.tone = clamp(Math.floor(b * levels), 0, levels - 1);
       }
     }
   }
 
-  private growCanopy(rng: Rng, ax: number, ay: number, base: number, length: number, thick: number, leafSize: number, back: boolean, z: number): Canopy {
+  private growCanopy(
+    rng: Rng,
+    ax: number,
+    ay: number,
+    base: number,
+    length: number,
+    thick: number,
+    leafSize: number,
+    back: boolean,
+    z: number,
+    atlas?: LeafPair[][],
+    twig?: RGB,
+  ): Canopy {
+    const shapes = atlas ? atlas[0].length : 2;
     const segs: Seg[] = [];
     const leaves: Leaf[] = [];
     const u = this.unit;
@@ -730,7 +995,7 @@ export class ForestScene {
         rel,
         size: leafSize * range(rng, 0.68, 1.15),
         tone: 0,
-        shape: rng() < 0.45 ? 0 : 1,
+        shape: shapes > 1 ? (rng() < 0.45 ? 0 : 1) : 0,
         theta: 0,
         omega: 0,
         flip: 0,
@@ -747,7 +1012,8 @@ export class ForestScene {
       let side = rng() < 0.5 ? -1 : 1;
       const segLen = clamp(budget / 8, 9 * u, 55 * u);
       const nSeg = Math.max(1, budget / segLen);
-      const taper = clamp(Math.pow(1 / th, 1 / nSeg), 0.78, 0.97);
+      // thick limbs taper gently so they don't read as stubs
+      const taper = clamp(Math.pow(1 / th, 1 / nSeg), th > 10 * u ? 0.86 : 0.78, 0.97);
       let count = 0;
       while (remaining > segLen * 0.4) {
         const len = Math.min(remaining, segLen * range(rng, 0.75, 1.25));
@@ -804,7 +1070,17 @@ export class ForestScene {
       for (let i = 0; i < n; i++) leafAt(prev, 1, ((i / (n - 1)) - 0.5) * 1.9 + range(rng, -0.15, 0.15), abs);
     };
     limb(-1, 0, base, length, thick, 0);
-    return { ax, ay, base, z, segs, leaves, twig: back ? mix(TWIG, HAZE, 0.4) : TWIG, back };
+    return {
+      ax,
+      ay,
+      base,
+      z,
+      segs,
+      leaves,
+      twig: twig ?? (back ? mix(TWIG, HAZE, 0.4) : TWIG),
+      back,
+      atlas: atlas ?? (back ? this.bgLeaves : this.fgLeaves),
+    };
   }
 
   private buildParticles(rng: Rng) {
@@ -925,7 +1201,14 @@ export class ForestScene {
       tr.s += tr.sv * dt;
     };
     for (const L of this.layers) for (const tr of L.trees) springTree(tr, L.z, tr.y - tr.sprite.ay);
-    for (const tr of this.trunks) springTree(tr, 0.92, 0);
+    for (const tr of this.trunks) {
+      springTree(tr, tr.z ?? 0.92, 0);
+      tr.sw = this.treeSway(tr);
+      if (tr.hero) {
+        const target = tr.hero === this.focus ? 1 : 0;
+        tr.hl = (tr.hl ?? 0) + (target - (tr.hl ?? 0)) * Math.min(1, dt * 5);
+      }
+    }
     const springPlant = (p: Plant, z: number) => {
       const k = (TAU * 0.9) ** 2;
       let push = 0;
@@ -944,8 +1227,9 @@ export class ForestScene {
     // branches and leaves
     let energy = 0;
     for (const c of this.canopies) {
-      const ox = this.ox(c.z);
+      let ox = this.ox(c.z);
       const oy = this.oy(c.z);
+      if (c.tree && c.above) ox += (c.tree.sw ?? 0) * Math.pow(c.above / c.tree.sprite.ay, 1.7);
       this.poseCanopy(c, ox, oy);
       for (const s of c.segs) {
         const dx = Math.cos(s.a);
@@ -1109,9 +1393,16 @@ export class ForestScene {
     this.drawFallers(false);
     if (!this.lite) this.drawRays(0.55);
     this.drawMotes();
+    this.drawCeiling(this.ceilings[0]);
     for (const c of this.canopies) if (c.back) this.drawCanopy(c);
-    for (const tr of this.trunks) this.drawTree(tr, 0.92, this.treeSway(tr));
+    this.drawCeiling(this.ceilings[1]);
+    for (const tr of this.trunks) {
+      if (tr.z && tr.z > 1) continue;
+      this.drawTree(tr, tr.z ?? 0.92, tr.sw ?? this.treeSway(tr));
+      if (tr.hl && tr.hl > 0.01) this.drawHighlight(tr);
+    }
     for (const c of this.canopies) if (!c.back) this.drawCanopy(c);
+    for (const tr of this.trunks) if (tr.z && tr.z > 1) this.drawTree(tr, tr.z, tr.sw ?? this.treeSway(tr));
     for (const p of this.frontPlants) this.drawPlant(p, 0.98);
     this.drawFallers(true);
 
@@ -1127,6 +1418,7 @@ export class ForestScene {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(this.vignette, 0, 0, W, H);
+    this.placeAnchors();
 
     if (!this.lite && this.grainPattern) {
       ctx.globalCompositeOperation = "overlay";
@@ -1139,6 +1431,55 @@ export class ForestScene {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
     }
+  }
+
+  /** Keeps each glass tag on its trunk: the trunk wanders, sways in the wind and shifts with the cursor. */
+  private placeAnchors() {
+    for (const tr of this.trunks) {
+      if (!tr.hero || !tr.place) continue;
+      const el = this.anchors[tr.hero];
+      if (!el) continue;
+      const sp = tr.sprite as TrunkSprite;
+      const above = tr.place.baseY - tr.place.tagY;
+      const z = tr.z ?? 0.92;
+      const dx = sp.centerAt(above) + this.ox(z) + (tr.sw ?? 0) * Math.pow(above / sp.ay, 1.7);
+      const dy = this.oy(z);
+      el.style.translate = `${dx.toFixed(1)}px ${dy.toFixed(1)}px`;
+    }
+  }
+
+  /** A pool of sunlight on the trunk of the tree under the cursor. */
+  private drawHighlight(tr: Tree) {
+    const { ctx, dpr } = this;
+    const place = tr.place!;
+    const hl = tr.hl ?? 0;
+    const sp = tr.sprite as TrunkSprite;
+    const above = place.baseY - place.tagY;
+    const z = tr.z ?? 0.92;
+    const x = tr.x + sp.centerAt(above) + this.ox(z) + (tr.sw ?? 0) * Math.pow(above / sp.ay, 1.7);
+    const y = place.tagY + this.oy(z);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = 0.32 * hl;
+    this.drawTree(tr, z, tr.sw ?? 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "screen";
+    ctx.globalAlpha = 0.9 * hl;
+    const r = Math.max(place.w * 4, 110);
+    ctx.drawImage(this.glowImg, x - r, y - r * 1.9, r * 2, r * 3.8);
+    ctx.restore();
+  }
+
+  private drawCeiling(c: Ceiling | undefined) {
+    if (!c) return;
+    const { ctx, dpr, t, W } = this;
+    const w = this.windAt(W * 0.5);
+    // the lower edge swings a little further than the top
+    const sway = (w * 4 + Math.sin(t * 0.6 + c.z * 5) * (1.5 + w * 3)) * (c.z > 0.8 ? 1 : 0.6);
+    const k = sway / c.h;
+    ctx.setTransform(dpr, 0, k * dpr, dpr, (this.ox(c.z) - c.margin) * dpr, this.oy(c.z) * dpr * 0.5);
+    ctx.drawImage(c.img, 0, 0, W + c.margin * 2, c.h);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   private drawMist(mb: MistBand) {
@@ -1265,12 +1606,31 @@ export class ForestScene {
       p.moveTo(s.x0, s.y0);
       p.lineTo(s.x1, s.y1);
     }
-    ctx.strokeStyle = rgba(c.twig);
+    const u = this.unit;
     for (const [w, p] of buckets) {
+      ctx.strokeStyle = rgba(c.limb ? mix(c.twig, c.limb, clamp((w - 2 * u) / (6 * u), 0, 1)) : c.twig);
       ctx.lineWidth = w;
       ctx.stroke(p);
     }
-    const atlas = c.back ? this.bgLeaves : this.fgLeaves;
+    if (c.limb) {
+      // a lit stripe along the upper-left of the thicker limbs makes them read as round
+      ctx.strokeStyle = rgba(mix(c.limb, [255, 248, 224], 0.3), 0.45);
+      for (const [w, p] of buckets) {
+        if (w < 4 * u) continue;
+        ctx.setTransform(dpr, 0, 0, dpr, -w * 0.18 * dpr, -w * 0.14 * dpr);
+        ctx.lineWidth = w * 0.36;
+        ctx.stroke(p);
+      }
+      ctx.strokeStyle = rgba([4, 8, 6], 0.3);
+      for (const [w, p] of buckets) {
+        if (w < 4 * u) continue;
+        ctx.setTransform(dpr, 0, 0, dpr, w * 0.22 * dpr, w * 0.2 * dpr);
+        ctx.lineWidth = w * 0.3;
+        ctx.stroke(p);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    const atlas = c.atlas;
     for (const l of c.leaves) {
       const s = c.segs[l.seg];
       const x = s.x0 + (s.x1 - s.x0) * l.t;
@@ -1284,7 +1644,7 @@ export class ForestScene {
     for (const f of this.fallers) {
       if (f.z >= 1 !== near) continue;
       ctx.globalAlpha = near ? 1 : 0.55 + f.z * 0.4;
-      this.drawLeafSprite(this.fallLeaves[f.sprite], f.x, f.y, f.rot, f.size, f.flip);
+      this.drawLeafSprite(f.pair ?? this.fallLeaves[f.sprite], f.x, f.y, f.rot, f.size, f.flip);
     }
     ctx.globalAlpha = 1;
   }

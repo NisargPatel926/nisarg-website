@@ -65,10 +65,6 @@ body {
   }
 }
 
-.forest-prompt {
-  border-top: 1px solid rgba(214, 236, 200, 0.12);
-}
-
 .forest-scroll {
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px);
   mask-image: linear-gradient(180deg, transparent 0, #000 14px);
@@ -127,103 +123,783 @@ body {
   border-radius: 2px;
 }
 
-.forest-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 1.1rem;
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
-  font-size: 0.85rem;
-  white-space: normal;
-}
-
-/* Name, tagline and section buttons sit above the terminal output and never scroll away. */
-.forest-header {
-  padding-bottom: 0.9rem;
-}
-.forest-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem 1.2rem;
-}
-.forest-nav-cmds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
+/* Each button carries its season's color in --tone (spring, summer, autumn, winter, bloom). */
 .forest-nav-btn {
+  --tone: #e8c77a;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-size: 0.85rem;
   font-weight: 500;
-  padding: 0.35rem 0.9rem;
+  padding: 0.35rem 0.9rem 0.35rem 0.75rem;
   border-radius: 999px;
-  border: 1px solid rgba(232, 199, 122, 0.4);
-  background: rgba(232, 199, 122, 0.08);
-  color: #f3e6c4;
+  border: 1px solid color-mix(in srgb, var(--tone) 42%, transparent);
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+  color: #f1ecdb;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
 }
 .forest-nav-btn:hover {
-  background: #e8c77a;
-  border-color: #e8c77a;
-  color: #13261d;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  border-color: var(--tone);
+  color: #fffaf0;
 }
-.forest-nav-btn:focus-visible,
-.forest-cmd:focus-visible {
+.season-icon {
+  flex: none;
+  color: var(--tone);
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s;
+}
+.forest-nav-btn:hover .season-icon {
+  transform: rotate(-14deg) scale(1.12);
+}
+/* The lit button lets the traveling indicator show through; its ink darkens as the indicator arrives. */
+.forest-nav-btn.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: #13261d;
+  transition: background 0.2s, border-color 0.2s, color 0.2s 0.24s;
+}
+.forest-nav-btn.is-active .season-icon {
+  color: #13261d;
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s 0.24s;
+}
+
+/* ---------- Morphing nav indicator (components/nav/MorphIndicator.tsx) ---------- */
+.morph {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--morph-r);
+  transform-origin: 50% 0;
+  transition:
+    left 0.42s cubic-bezier(0.65, 0, 0.35, 1),
+    right 0.42s cubic-bezier(0.65, 0, 0.35, 1),
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+/* Leading edge goes first and the trailing edge catches up, so the indicator stretches as it travels. */
+.morph.to-right {
+  transition:
+    right 0.3s cubic-bezier(0.3, 0.7, 0.3, 1),
+    left 0.38s cubic-bezier(0.6, 0, 0.3, 1) 0.1s,
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+.morph.to-left {
+  transition:
+    left 0.3s cubic-bezier(0.3, 0.7, 0.3, 1),
+    right 0.38s cubic-bezier(0.6, 0, 0.3, 1) 0.1s,
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+.morph.is-instant {
+  transition: none !important;
+  animation: none !important;
+}
+.morph.is-hidden {
+  opacity: 0;
+}
+.morph-pill {
+  background-color: var(--morph-tone, #e8c77a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 16px -6px color-mix(in srgb, var(--morph-tone, #e8c77a) 70%, transparent);
+}
+/* In flight it curls into a leaf, then lands as a pill. */
+.morph-pill.is-moving {
+  border-radius: var(--morph-r) 3px var(--morph-r) 3px;
+}
+.morph-pill.is-moving.to-right {
+  transform: scaleY(0.86) rotate(-1.2deg);
+}
+.morph-pill.is-moving.to-left {
+  transform: scaleY(0.86) rotate(1.2deg);
+}
+/* Nailed in place: it swings from the nail and comes to rest. */
+.morph.has-nail.is-landed {
+  animation: morph-swing 0.7s cubic-bezier(0.3, 1.3, 0.5, 1) 0.1s both;
+}
+.morph-nail {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f7e9c2 0, #b48d52 50%, #5b4222 100%);
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.55);
+  animation: nail-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+@keyframes nail-in {
+  0% {
+    transform: translateY(-14px) scale(1.7);
+    opacity: 0;
+  }
+  65% {
+    transform: translateY(1px) scale(0.9);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes morph-swing {
+  0% {
+    transform: rotate(-5deg);
+  }
+  35% {
+    transform: rotate(3deg);
+  }
+  65% {
+    transform: rotate(-1.2deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.morph-underline {
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--morph-tone, #e8c77a);
+}
+@media (prefers-reduced-motion: reduce) {
+  .morph,
+  .morph-nail {
+    transition: none !important;
+    animation: none !important;
+  }
+  .morph.is-moving {
+    transform: none !important;
+    border-radius: var(--morph-r) !important;
+  }
+}
+.forest-nav-btn:focus-visible {
   outline: 2px solid rgba(232, 199, 122, 0.75);
   outline-offset: 2px;
 }
 
-/* A command name in terminal output that runs when clicked */
-.forest-cmd {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: #e8c77a;
+/* ==========================================================================
+   The forest stage: name in the clearing, a glass tag nailed to each section tree
+   ========================================================================== */
+.stage {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.stage-ui {
+  opacity: 0;
+  transition: opacity 1.2s ease-out 0.3s;
+}
+.stage-ui.is-ready {
+  opacity: 1;
+}
+.stage-title {
+  position: fixed;
+  z-index: 10;
+  left: 50%;
+  top: 31vh;
+  width: max(22rem, min(38rem, 40vw));
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+/* a soft shade behind the words so they read against the bright sky in the clearing */
+.stage-title::before {
+  content: "";
+  position: absolute;
+  inset: -2.5rem -3rem;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(6, 22, 17, 0.42), rgba(6, 22, 17, 0.18) 60%, transparent);
+  filter: blur(6px);
+}
+.stage-title .forest-title {
+  font-size: clamp(2.6rem, 5.4vw, 5rem);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55), 0 0 40px rgba(0, 0, 0, 0.25);
+}
+.stage-title .forest-subtitle span {
+  white-space: nowrap;
+}
+.stage-title .forest-subtitle {
+  letter-spacing: 0.2em;
+  color: #f2d796;
+  margin: 0.9rem 0 1.1rem;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.7);
+}
+.stage-hint {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: rgba(241, 238, 224, 0.92);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.75);
+}
+.stage-hint-mark {
+  display: inline-block;
+  vertical-align: 0.1em;
+  margin-right: 0.55rem;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e8c77a;
+  box-shadow: 0 0 0 0 rgba(232, 199, 122, 0.6);
+  animation: hint-pulse 2.6s ease-out infinite;
+}
+@keyframes hint-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(232, 199, 122, 0.55); }
+  70%, 100% { box-shadow: 0 0 0 9px rgba(232, 199, 122, 0); }
+}
+.stage-links {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  pointer-events: auto;
+}
+.stage-chip {
+  font-size: 0.8rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  color: #f1ecdb;
+  background: rgba(8, 24, 19, 0.42);
+  border: 1px solid rgba(214, 236, 200, 0.2);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.stage-chip:hover {
+  color: #fffbea;
+  background: rgba(8, 24, 19, 0.62);
+  border-color: rgba(232, 199, 122, 0.55);
+}
+.stage-chip:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.75);
+  outline-offset: 2px;
+}
+
+/* Each anchor sits on a trunk; the forest nudges it (via `translate`) as the tree sways. */
+.tree-anchor {
+  position: fixed;
+  z-index: 5;
+  width: 0;
+  height: 0;
+}
+.tree-hit {
+  position: absolute;
+  left: 0;
+  transform: translateX(-50%);
   cursor: pointer;
-  text-decoration: underline dotted;
-  text-decoration-color: rgba(232, 199, 122, 0.5);
-  text-underline-offset: 4px;
 }
-.forest-cmd:hover {
-  color: #fff3cf;
-  text-decoration-style: solid;
+.tree-tag {
+  --tone: #e8c77a;
+  --tilt: 0deg;
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -14px;
+  rotate: var(--tilt);
+  transform-origin: 50% 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 1.15rem 0.95rem 0.6rem;
+  min-width: 6.4rem;
+  border-radius: 12px;
+  color: #f4efdd;
+  cursor: pointer;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 45%),
+    linear-gradient(180deg, rgba(10, 28, 22, 0.5), rgba(6, 20, 16, 0.62));
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
+  border: 1px solid color-mix(in srgb, var(--tone) 38%, rgba(214, 236, 200, 0.2));
+  box-shadow:
+    0 14px 30px -10px rgba(0, 0, 0, 0.65),
+    0 2px 0 rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: border-color 0.25s, box-shadow 0.25s, background 0.25s, opacity 0.25s;
 }
-@media (max-width: 640px) {
-  /* one swipeable row so the pinned bar stays short on phones */
-  .forest-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 0.9rem;
+.tree-tag:hover,
+.tree-tag:focus-visible {
+  border-color: var(--tone);
+  box-shadow:
+    0 18px 36px -10px rgba(0, 0, 0, 0.7),
+    0 0 28px -4px color-mix(in srgb, var(--tone) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: tag-swing 0.9s cubic-bezier(0.3, 1.4, 0.5, 1);
+  outline: none;
+}
+.tree-tag:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--tone) 80%, white);
+  outline-offset: 3px;
+}
+@keyframes tag-swing {
+  0% { rotate: var(--tilt); }
+  30% { rotate: calc(var(--tilt) + 5deg); }
+  60% { rotate: calc(var(--tilt) - 3deg); }
+  100% { rotate: var(--tilt); }
+}
+.tree-tag.is-open {
+  opacity: 0;
+  pointer-events: none;
+}
+.tree-nail {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff1c4 0%, #d8ae58 38%, #7d5a22 80%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.tree-tag-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.28rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.tree-tag-label .season-icon {
+  width: 15px;
+  height: 15px;
+}
+.tree-tag-kind {
+  font-size: 0.62rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--tone) 70%, #e9efe3);
+  opacity: 0.85;
+}
+
+@media (max-width: 719px) {
+  .stage-title {
+    top: 26vh;
+    width: calc(100vw - 2rem);
   }
-  .forest-nav::-webkit-scrollbar {
+  .stage-title .forest-title {
+    font-size: clamp(2.5rem, 12vw, 3.4rem);
+  }
+  .stage-hint {
+    font-size: 0.88rem;
+  }
+  .tree-tag {
+    min-width: 0;
+    padding: 1rem 0.55rem 0.45rem;
+    border-radius: 10px;
+  }
+  .tree-tag-label {
+    font-size: 1rem;
+    gap: 0.25rem;
+  }
+  .tree-tag-label .season-icon {
     display: none;
   }
-  .forest-nav-cmds,
-  .forest-nav .forest-links {
-    flex-wrap: nowrap;
-    flex: none;
-    white-space: nowrap;
-  }
-  .forest-nav-btn {
-    font-size: 0.8rem;
-    padding: 0.3rem 0.7rem;
+  .tree-tag-kind {
+    font-size: 0.55rem;
+    letter-spacing: 0.18em;
   }
 }
-.forest-cmd-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem 1.2rem;
-  white-space: normal;
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-tag:hover,
+  .tree-tag:focus-visible {
+    animation: none;
+  }
+  .stage-hint-mark {
+    animation: none;
+  }
 }
 
 /* ==========================================================================
-   Experience explorer (the `experience` command)
+   The glass panel that grows out of a tree's tag
+   ========================================================================== */
+.pn-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+.pn-layer.is-closing {
+  pointer-events: none;
+}
+.pn-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 45%, rgba(4, 14, 10, 0.3), rgba(4, 14, 10, 0.62));
+}
+.pn-ghost {
+  position: fixed;
+  display: none;
+  pointer-events: none;
+  z-index: 1;
+  border-color: color-mix(in srgb, var(--tone, #e8c77a) 30%, rgba(214, 236, 200, 0.2));
+}
+.pn-dialog {
+  --tone: #e8c77a;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 48rem;
+  max-height: calc(100dvh - 2rem);
+  border-radius: 22px;
+  color: #e9efe3;
+  outline: none;
+  transition: max-width 0.5s cubic-bezier(0.2, 0.8, 0.22, 1);
+}
+.pn-dialog.is-wide {
+  max-width: 72rem;
+}
+.pn-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.85rem 1.35rem;
+  border-bottom: 1px solid rgba(214, 236, 200, 0.1);
+}
+.pn-tabs {
+  position: relative;
+  flex: 1;
+  display: flex;
+  gap: 0.4rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pn-tabs::-webkit-scrollbar {
+  display: none;
+}
+.pn-tabs .forest-nav-btn {
+  flex: none;
+}
+.pn-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 50%;
+  color: rgba(233, 239, 227, 0.8);
+  border: 1px solid rgba(214, 236, 200, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.3s;
+}
+.pn-close:hover {
+  color: #fffbea;
+  border-color: rgba(232, 199, 122, 0.55);
+  background: rgba(232, 199, 122, 0.12);
+  transform: rotate(90deg);
+}
+.pn-close:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.75);
+  outline-offset: 2px;
+}
+.pn-body {
+  overflow-y: auto;
+  padding: 1.1rem 1.5rem 1.5rem;
+  min-height: 0;
+}
+@media (max-width: 640px) {
+  .pn-layer {
+    padding: 0.5rem;
+  }
+  .pn-dialog {
+    max-height: calc(100dvh - 1rem);
+    border-radius: 18px;
+  }
+  .pn-head {
+    padding: 0.75rem 0.6rem 0.7rem 0.75rem;
+  }
+  .pn-tabs {
+    gap: 0.25rem;
+  }
+  .pn-tabs .forest-nav-btn {
+    font-size: 0.8rem;
+    padding: 0.3rem 0.6rem;
+  }
+  .pn-body {
+    padding: 0.9rem 1rem 1.2rem;
+  }
+}
+
+.pn-lead {
+  font-size: 1.06rem;
+  line-height: 1.65;
+  color: #eef1e6;
+}
+.pn-lead-sm {
+  font-size: 0.98rem;
+  color: rgba(233, 239, 227, 0.85);
+}
+.pn-note {
+  margin-top: 1.4rem;
+  line-height: 1.65;
+  color: rgba(233, 239, 227, 0.8);
+  font-style: italic;
+}
+.pn-h3 {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: #f3efdf;
+  margin: 0 0 0.7rem;
+}
+.pn-impact {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1.3rem 0 1.6rem;
+}
+.pn-stat {
+  padding: 0.8rem 0.95rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(214, 236, 200, 0.12);
+}
+.pn-stat-value {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1;
+  color: #ecc770;
+  font-variant-numeric: lining-nums;
+}
+.pn-stat-label {
+  margin-top: 0.35rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: rgba(233, 239, 227, 0.75);
+}
+.pn-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.6rem;
+}
+.pn-edu + .pn-edu {
+  margin-top: 0.85rem;
+}
+.pn-edu-school {
+  font-weight: 600;
+  color: #f1ecdb;
+}
+.pn-edu-degree {
+  color: rgba(233, 239, 227, 0.85);
+}
+.pn-edu-meta {
+  font-size: 0.8rem;
+  color: #8fa89b;
+}
+.pn-skill + .pn-skill {
+  margin-top: 0.75rem;
+}
+.pn-skill-group {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8fa89b;
+  margin-bottom: 0.35rem;
+}
+.pn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.pn-chip {
+  font-size: 0.82rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(181, 220, 140, 0.08);
+  border: 1px solid rgba(181, 220, 140, 0.25);
+  color: #e3efd6;
+}
+.pn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.4rem;
+}
+.pn-btn {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.88rem;
+  font-weight: 500;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  color: #f1ecdb;
+  border: 1px solid rgba(214, 236, 200, 0.22);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+.pn-btn:hover {
+  border-color: rgba(232, 199, 122, 0.6);
+  background: rgba(232, 199, 122, 0.1);
+  color: #fffbea;
+}
+.pn-btn.is-primary {
+  color: #13261d;
+  background: var(--tone);
+  border-color: var(--tone);
+}
+.pn-btn.is-primary:hover {
+  background: color-mix(in srgb, var(--tone) 85%, white);
+  color: #0d1d16;
+}
+.pn-btn:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.75);
+  outline-offset: 2px;
+}
+.pn-project-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.9rem;
+  margin-top: 1.1rem;
+}
+.pn-project {
+  display: block;
+  padding: 1.1rem 1.15rem 1rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(214, 236, 200, 0.12);
+  transition: border-color 0.2s, background 0.2s, transform 0.25s;
+}
+.pn-project:hover {
+  border-color: color-mix(in srgb, var(--tone) 70%, transparent);
+  background: rgba(232, 154, 94, 0.07);
+  transform: translateY(-2px);
+}
+.pn-project:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.75);
+  outline-offset: 2px;
+}
+.pn-project-name {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.4rem;
+  font-weight: 600;
+  color: #f6e2c6;
+}
+.pn-project p {
+  margin-top: 0.45rem;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: rgba(233, 239, 227, 0.85);
+}
+.pn-project-host {
+  margin-top: 0.7rem;
+  font-size: 0.75rem;
+  color: #8fa89b;
+}
+.pn-form {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.9rem;
+}
+.pn-field {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #8fa89b;
+}
+.pn-field input,
+.pn-field textarea {
+  font: inherit;
+  font-size: 0.98rem;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #f1ecdb;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  background: rgba(3, 12, 9, 0.35);
+  border: 1px solid rgba(214, 236, 200, 0.18);
+  outline: none;
+  resize: vertical;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.pn-field input::placeholder,
+.pn-field textarea::placeholder {
+  color: rgba(233, 239, 227, 0.35);
+}
+.pn-field input:focus,
+.pn-field textarea:focus {
+  border-color: var(--tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone) 22%, transparent);
+}
+.pn-form .pn-actions {
+  margin-top: 0.2rem;
+}
+.pn-sent {
+  font-size: 0.9rem;
+  color: #f0d79a;
+}
+.pn-resume-bar {
+  margin-bottom: 0.8rem;
+}
+.pn-resume-text {
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: #e9efe3;
+  margin-bottom: 1.4rem;
+}
+@media (max-width: 430px) {
+  /* four tabs and the close button fit across a phone without the icons */
+  .pn-tabs .forest-nav-btn .season-icon {
+    display: none;
+  }
+  .pn-tabs .forest-nav-btn {
+    padding: 0.3rem 0.55rem;
+    font-size: 0.78rem;
+  }
+}
+@media (max-width: 640px) {
+  .pn-impact,
+  .pn-cols,
+  .pn-project-grid {
+    grid-template-columns: 1fr;
+  }
+  .pn-impact {
+    gap: 0.5rem;
+  }
+  .pn-stat {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+  .pn-stat-label {
+    margin-top: 0;
+  }
+}
+
+/* ==========================================================================
+   Experience explorer (inside the Experience panel)
    ========================================================================== */
 .xp-root {
   --xp-text: #e9efe3;
@@ -301,6 +977,7 @@ body {
 
 /* --- navigation: categories → roles → projects --- */
 .xp-cats {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -325,7 +1002,6 @@ body {
 }
 .xp-cat.is-active {
   color: var(--xp-gold) !important;
-  border-bottom-color: var(--xp-gold);
 }
 .xp-cats-end {
   margin-left: auto;
@@ -378,6 +1054,7 @@ body {
   scroll-margin: 1rem;
 }
 .xp-projects {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -400,7 +1077,18 @@ body {
   color: var(--xp-text) !important;
   border-color: rgba(214, 236, 200, 0.4);
 }
-.xp-project.is-active,
+.xp-project,
+.xp-cat {
+  position: relative;
+  z-index: 1;
+}
+/* the morphing indicator supplies the fill behind the active project chip */
+.xp-project.is-active {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #13261d !important;
+  font-weight: 600;
+}
 .xp-chip.is-active,
 .xp-tab.is-active {
   background: var(--xp-gold);
