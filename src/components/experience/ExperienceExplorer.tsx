@@ -204,11 +204,12 @@ function locate(topic?: string) {
 
 export default function ExperienceExplorer({
   initial,
-  onCommand,
+  onPlainText,
   onNavigate,
 }: {
   initial?: string;
-  onCommand?: (cmd: string) => void;
+  /** Shows the same history as a plain-text resume. */
+  onPlainText?: () => void;
   /** Called with the project id whenever the reader picks another view. */
   onNavigate?: (projectId: string) => void;
 }) {
@@ -238,7 +239,7 @@ export default function ExperienceExplorer({
       first.current = false;
       return;
     }
-    // keep the newly chosen view in sight inside the terminal's scroll area
+    // keep the newly chosen view in sight inside the panel's scroll area
     contentRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     onNavigate?.(CATEGORIES[ci].roles[ri].projects[pi].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -255,8 +256,7 @@ export default function ExperienceExplorer({
   };
 
   return (
-    // Clicks inside the explorer shouldn't pull focus back to the prompt.
-    <div className="xp-root" onClick={(e) => e.stopPropagation()}>
+    <div className="xp-root">
       <div className="xp-cats" role="tablist" aria-label="Experience categories" ref={catsRef}>
         <MorphIndicator containerRef={catsRef} activeKey={cat.id} variant="underline" />
         {CATEGORIES.map((c, i) => (
@@ -264,8 +264,8 @@ export default function ExperienceExplorer({
             {c.label}
           </button>
         ))}
-        {onCommand && (
-          <button type="button" className="xp-textbtn xp-cats-end" onClick={() => onCommand("resume")}>
+        {onPlainText && (
+          <button type="button" className="xp-textbtn xp-cats-end" onClick={onPlainText}>
             Plain text
           </button>
         )}
@@ -309,11 +309,11 @@ export default function ExperienceExplorer({
 
       <div className="xp-hint">
         The address bar follows along, so you can share a link straight to any project.
-        {onCommand && (
+        {onPlainText && (
           <>
             {" "}Prefer plain text?{" "}
-            <button type="button" className="xp-textbtn" onClick={() => onCommand("resume")}>
-              resume
+            <button type="button" className="xp-textbtn" onClick={onPlainText}>
+              Read it as a resume
             </button>
           </>
         )}

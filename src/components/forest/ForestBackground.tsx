@@ -4,11 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { ForestScene } from "./scene";
 import { ForestAmbience } from "./ambience";
 
-export default function ForestBackground() {
+export default function ForestBackground({
+  onScene,
+  onLayout,
+}: {
+  /** Hands the page the running forest, so it can light up trees and pin tags to them. */
+  onScene?: (scene: ForestScene | null) => void;
+  /** The size the forest was laid out for. */
+  onLayout?: (W: number, H: number) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ambienceRef = useRef<ForestAmbience | null>(null);
   const [ready, setReady] = useState(false);
   const [sound, setSound] = useState(false);
+  const cbs = useRef({ onScene, onLayout });
+  cbs.current = { onScene, onLayout };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -21,11 +31,14 @@ export default function ForestBackground() {
         reducedMotion,
         onReady: () => setReady(true),
         onAudio: (wind, rustle) => ambienceRef.current?.update(wind, rustle),
+        onLayout: (W, H) => cbs.current.onLayout?.(W, H),
       });
       scene.start();
+      cbs.current.onScene?.(scene);
     }, 30);
     return () => {
       window.clearTimeout(id);
+      cbs.current.onScene?.(null);
       scene?.destroy();
       ambienceRef.current?.dispose();
       ambienceRef.current = null;

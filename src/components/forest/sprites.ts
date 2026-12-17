@@ -307,6 +307,8 @@ export function makeBroadleaf(rng: Rng, o: BroadleafOpts): Sprite {
 // Trunks (foreground plane-tree style with mottled bark, and hazy mid-ground poles)
 // ---------------------------------------------------------------------------------------------
 
+export type BarkKind = "plane" | "birch" | "oak" | "maple" | "cherry";
+
 export interface TrunkOpts {
   h: number;
   w: number;
@@ -319,16 +321,29 @@ export interface TrunkOpts {
   lean: number;
   /** add a few leafy clumps along the trunk */
   foliage?: RGB;
+  /** bark texture to paint; plane tree when left out */
+  kind?: BarkKind;
+  /** 0..1, how strongly the base flares into roots */
+  roots?: number;
 }
 
-export function makeTrunk(rng: Rng, noise: Noise, o: TrunkOpts): Sprite {
+export interface TrunkSprite extends Sprite {
+  /** Horizontal offset of the trunk's middle from the sprite's anchor, `above` px over the ground. */
+  centerAt: (above: number) => number;
+  /** Half the trunk's width `above` px over the ground. */
+  halfAt: (above: number) => number;
+}
+
+export function makeTrunk(rng: Rng, noise: Noise, o: TrunkOpts): TrunkSprite {
   const pad = Math.ceil(o.blur * 3 + 4);
-  const cw = o.w * 2.6 + Math.abs(o.lean) * o.h + pad * 2;
+  const roots = o.roots ?? 0;
+  const spread = 1.3 + roots * 1.1;
+  const cw = o.w * spread * 2 + Math.abs(o.lean) * o.h + pad * 2;
   const ch = o.h + pad;
   const { c, ctx } = makeCanvas(cw * o.res, ch * o.res);
   ctx.scale(o.res, o.res);
   const by = o.h + pad;
-  const bx = pad + o.w * 1.3 + (o.lean < 0 ? Math.abs(o.lean) * o.h : 0);
+  const bx = pad + o.w * spread + (o.lean < 0 ? Math.abs(o.lean) * o.h : 0);
   const seed = rng() * 100;
   const center = (y: number) => {
     const f = (by - y) / o.h;
@@ -336,7 +351,7 @@ export function makeTrunk(rng: Rng, noise: Noise, o: TrunkOpts): Sprite {
   };
   const halfW = (y: number) => {
     const f = (by - y) / o.h;
-    const flare = Math.pow(clamp(1 - f / 0.08, 0, 1), 2) * 0.55;
+    const flare = Math.pow(clamp(1 - f / (0.08 + roots * 0.04), 0, 1), 2) * (0.55 + roots * 0.5);
     return (o.w / 2) * (1.05 - 0.22 * f + flare);
   };
   const step = 4;
@@ -345,48 +360,198 @@ export function makeTrunk(rng: Rng, noise: Noise, o: TrunkOpts): Sprite {
   for (let y = by; y >= -step; y -= step) outline.lineTo(center(y) - halfW(y), y);
   for (let y = -step; y <= by; y += step) outline.lineTo(center(y) + halfW(y), y);
   outline.closePath();
+  // buttress roots that run out along the ground
+  if (roots > 0) {
+    const cx = center(by);
+    const n = 4 + Math.floor(rng() * 2);
+    for (let i = 0; i < n; i++) {
+      const s = i % 2 === 0 ? -1 : 1;
+      const y0 = by - o.h * range(rng, 0.03, 0.075) * roots;
+      const hw0 = halfW(y0);
+      const reach = halfW(by) * range(rng, 0.9, 1.6) * (0.6 + roots * 0.5);
+      const tip = cx + s * reach;
+      const thick = o.w * range(rng, 0.14, 0.26);
+      const root = new Path2D();
+      root.moveTo(center(y0) + s * hw0 * 0.3, y0);
+      root.quadraticCurveTo(cx + s * hw0 * 1.05, by - thick * 0.9, tip, by - range(rng, 0, 2));
+      root.lineTo(tip - s * thick * 0.4, by + 2);
+      root.lineTo(cx, by + 2);
+      root.closePath();
+      outline.addPath(root);
+    }
+  }
   ctx.fillStyle = rgba(o.bark);
   ctx.fill(outline);
 
   ctx.save();
   ctx.clip(outline);
-  // mottled plane-tree bark
-  const patches = Math.round((o.w * o.h) / 140);
-  const tones: RGB[] = [
-    mix(o.bark, [120, 112, 88], 0.45),
-    mix(o.bark, [86, 96, 70], 0.4),
-    mix(o.bark, [20, 18, 14], 0.45),
-    mix(o.bark, [150, 140, 110], 0.3),
-  ];
-  for (let i = 0; i < patches; i++) {
-    const y = rng() * by;
-    const x = center(y) + (rng() - 0.5) * 2 * halfW(y);
-    ctx.fillStyle = rgba(tones[i % tones.length], range(rng, 0.18, 0.5));
-    ctx.beginPath();
-    ctx.ellipse(x, y, range(rng, 2, o.w * 0.18), range(rng, 3, o.w * 0.35), range(rng, -0.4, 0.4), 0, Math.PI * 2);
-    ctx.fill();
+  // a point on the trunk's surface: u in -1..1 across it, foreshortened towards the edges
+  const surf = (y: number, u: number) => center(y) + halfW(y) * u;
+  const randU = () => Math.sin((rng() - 0.5) * Math.PI);
+  const area = (o.w * o.h) / 140;
+  const kind = o.kind ?? "plane";
+  if (kind === "plane") {
+    paintPlaneBark(ctx, rng, o, by, center, halfW, area);
+  } else if (kind === "birch") {
+    // pale bark with dark horizontal lenticels, black chevrons where branches fell, rough near the ground
+    for (let i = 0; i < area * 0.6; i++) {
+      const y = rng() * by;
+      const u = randU();
+      ctx.fillStyle = rgba(pick3(rng, [196, 190, 176], [238, 234, 222], [182, 178, 170]), range(rng, 0.15, 0.4));
+      ctx.beginPath();
+      ctx.ellipse(surf(y, u), y, range(rng, 2, o.w * 0.2) * Math.sqrt(1 - u * u) + 1, range(rng, 2, 7), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < area * 1.4; i++) {
+      const y = rng() * by;
+      const u = randU();
+      const fore = Math.sqrt(1 - u * u);
+      ctx.fillStyle = rgba(mix([34, 30, 28], [90, 80, 70], rng()), range(rng, 0.45, 0.85));
+      ctx.beginPath();
+      ctx.ellipse(surf(y, u), y, (range(rng, 2, o.w * 0.22) * fore) + 0.6, range(rng, 0.5, 1.4), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let i = 0; i < o.h / 55; i++) {
+      const y = range(rng, 0.05, 1) * by;
+      const u = range(rng, -0.5, 0.5);
+      const x = surf(y, u);
+      const span = halfW(y) * range(rng, 0.35, 0.8);
+      const th = range(rng, 1.5, 4);
+      ctx.fillStyle = rgba([26, 22, 20], range(rng, 0.7, 0.92));
+      ctx.beginPath();
+      ctx.moveTo(x - span, y + span * 0.45);
+      ctx.quadraticCurveTo(x, y - th * 1.4, x + span, y + span * 0.45);
+      ctx.quadraticCurveTo(x, y + th * 0.2, x - span, y + span * 0.45);
+      ctx.fill();
+      if (rng() < 0.6) {
+        ctx.beginPath();
+        ctx.ellipse(x + range(rng, -2, 2), y + th, range(rng, 2, 5), range(rng, 2, 6), 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // curls of peeling bark
+    ctx.lineCap = "round";
+    for (let i = 0; i < area * 0.25; i++) {
+      const y = rng() * by;
+      const u = randU();
+      const x = surf(y, u);
+      ctx.strokeStyle = rgba(mix([246, 236, 222], [214, 168, 128], rng() * 0.6), range(rng, 0.35, 0.7));
+      ctx.lineWidth = range(rng, 0.6, 1.4);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + range(rng, 2, 6), y - 1.5, x + range(rng, 4, 10) * Math.sqrt(1 - u * u), y + range(rng, -1, 1));
+      ctx.stroke();
+    }
+    roughBase(ctx, rng, o, by, center, halfW, [44, 38, 32], 0.2);
+  } else if (kind === "oak") {
+    // deep braided furrows between thick ridges, lichen, rough plates
+    const cols = Math.max(6, Math.round((o.w * 1.2) / Math.max(4, o.w * 0.09)));
+    ctx.lineCap = "round";
+    for (let k = 0; k < cols; k++) {
+      const u0 = -1 + (2 * (k + 0.5)) / cols;
+      const s = seed + k * 7.3;
+      let y = by + 2;
+      while (y > -8) {
+        const len = range(rng, 18, 90);
+        const pts: [number, number][] = [];
+        for (let yy = y; yy > y - len; yy -= 5) {
+          const u = clamp(u0 + 0.16 * noise.noise1(s + yy * 0.012) + 0.05 * noise.noise1(s * 2 + yy * 0.06), -0.99, 0.99);
+          pts.push([surf(yy, u), yy]);
+        }
+        const fore = Math.sqrt(1 - u0 * u0);
+        ctx.strokeStyle = rgba([18, 14, 11], range(rng, 0.55, 0.85));
+        ctx.lineWidth = Math.max(0.8, o.w * range(rng, 0.03, 0.055) * fore);
+        ctx.beginPath();
+        pts.forEach(([px, py], j) => (j ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+        ctx.stroke();
+        ctx.strokeStyle = rgba([150, 140, 118], 0.22 * fore);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        pts.forEach(([px, py], j) => (j ? ctx.lineTo(px + 1.4 * -o.light, py) : ctx.moveTo(px + 1.4 * -o.light, py)));
+        ctx.stroke();
+        y -= len + range(rng, 2, 14);
+      }
+    }
+    // short cross-cracks that break the ridges into blocks
+    for (let i = 0; i < area * 0.5; i++) {
+      const y = rng() * by;
+      const u = randU();
+      const x = surf(y, u);
+      ctx.strokeStyle = rgba([16, 12, 10], range(rng, 0.35, 0.7));
+      ctx.lineWidth = range(rng, 0.7, 1.6);
+      ctx.beginPath();
+      ctx.moveTo(x - range(rng, 2, 6), y);
+      ctx.lineTo(x + range(rng, 2, 6), y + range(rng, -1.5, 1.5));
+      ctx.stroke();
+    }
+    lichen(ctx, rng, noise, o, by, surf, randU, area, seed);
+    roughBase(ctx, rng, o, by, center, halfW, [26, 22, 18], 0.12);
+  } else if (kind === "maple") {
+    // grey bark breaking into long, slightly lifted plates
+    for (let i = 0; i < area * 0.9; i++) {
+      const y = rng() * by;
+      const u = randU();
+      const x = surf(y, u);
+      const fore = Math.sqrt(1 - u * u);
+      const len = range(rng, 14, 70);
+      const w = range(rng, 1.5, 5) * fore + 0.5;
+      const bend = range(rng, -2, 2);
+      ctx.fillStyle = rgba(mix([168, 162, 150], [126, 120, 108], rng()), range(rng, 0.25, 0.55));
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + bend + w, y - len / 2, x + bend * 0.5, y - len);
+      ctx.quadraticCurveTo(x + bend - w * 0.2, y - len / 2, x, y);
+      ctx.fill();
+      ctx.strokeStyle = rgba([24, 22, 20], range(rng, 0.3, 0.6));
+      ctx.lineWidth = Math.max(0.6, w * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(x + w + 0.5, y);
+      ctx.quadraticCurveTo(x + bend + w * 1.6, y - len / 2, x + bend * 0.5 + w * 0.6, y - len);
+      ctx.stroke();
+    }
+    lichen(ctx, rng, noise, o, by, surf, randU, area * 0.5, seed);
+    roughBase(ctx, rng, o, by, center, halfW, [40, 36, 30], 0.1);
+  } else {
+    // cherry: glossy red-brown with long horizontal lenticels and peeling rings
+    for (let i = 0; i < o.h / 7; i++) {
+      const y = rng() * by;
+      ctx.strokeStyle = rgba(rng() < 0.5 ? [150, 92, 80] : [56, 26, 22], range(rng, 0.12, 0.3));
+      ctx.lineWidth = range(rng, 0.8, 2.4);
+      ctx.beginPath();
+      ctx.moveTo(surf(y, -1), y);
+      ctx.quadraticCurveTo(center(y), y + range(rng, 1, 3), surf(y, 1), y);
+      ctx.stroke();
+    }
+    for (let i = 0; i < area * 1.1; i++) {
+      const y = rng() * by;
+      const u = randU();
+      const fore = Math.sqrt(1 - u * u);
+      ctx.fillStyle = rgba(mix([196, 168, 146], [150, 120, 104], rng()), range(rng, 0.45, 0.8));
+      ctx.beginPath();
+      ctx.ellipse(surf(y, u), y, range(rng, 2, o.w * 0.28) * fore + 0.6, range(rng, 0.6, 1.5), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    roughBase(ctx, rng, o, by, center, halfW, [34, 20, 18], 0.08);
   }
-  // vertical bark fissures
-  const fiss = new Path2D();
-  for (let i = 0; i < patches * 0.6; i++) {
-    const y = rng() * by;
-    const x = center(y) + (rng() - 0.5) * 2 * halfW(y);
-    const l = range(rng, 6, 40);
-    fiss.moveTo(x, y);
-    fiss.lineTo(x + range(rng, -1.5, 1.5), y - l);
+  if (kind !== "birch" && kind !== "cherry") {
+    // moss on the shaded side, lower down
+    for (let i = 0; i < area * (kind === "plane" ? 0.5 : 0.9); i++) {
+      const y = by - Math.pow(rng(), 1.6) * o.h * 0.7;
+      const hw = halfW(y);
+      const x = center(y) + o.light * -1 * hw * range(rng, 0.2, 1);
+      ctx.fillStyle = rgba(mix([62, 92, 40], [120, 150, 60], rng()), range(rng, 0.12, 0.35));
+      ctx.beginPath();
+      ctx.arc(x, y, range(rng, 1, 4), 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
-  ctx.strokeStyle = rgba([10, 8, 6], 0.28);
-  ctx.lineWidth = 0.9;
-  ctx.stroke(fiss);
-  // moss on the shaded side, lower down
-  for (let i = 0; i < patches * 0.5; i++) {
-    const y = by - Math.pow(rng(), 1.6) * o.h * 0.7;
-    const hw = halfW(y);
-    const x = center(y) + o.light * -1 * hw * range(rng, 0.2, 1);
-    ctx.fillStyle = rgba(mix([62, 92, 40], [120, 150, 60], rng()), range(rng, 0.12, 0.35));
-    ctx.beginPath();
-    ctx.arc(x, y, range(rng, 1, 4), 0, Math.PI * 2);
-    ctx.fill();
+  if (roots > 0) {
+    // the roots sink into shadow where they meet the ground
+    const g = ctx.createLinearGradient(0, by - o.h * 0.09, 0, by);
+    g.addColorStop(0, "rgba(4,8,6,0)");
+    g.addColorStop(1, "rgba(4,8,6,0.7)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, by - o.h * 0.09, cw, o.h * 0.09 + pad);
   }
   // cylindrical shading row by row so it follows the curve of the trunk
   for (let y = -step; y <= by; y += 2) {
@@ -434,7 +599,95 @@ export function makeTrunk(rng: Rng, noise: Noise, o: TrunkOpts): Sprite {
     }
   }
   applyHaze(ctx, 0, 0, cw, ch, o.haze, o.hazeAmt);
-  return { img: blurred(c, o.blur * o.res), w: cw, h: ch, ax: bx, ay: by };
+  return {
+    img: blurred(c, o.blur * o.res),
+    w: cw,
+    h: ch,
+    ax: bx,
+    ay: by,
+    centerAt: (above) => center(by - above) - bx,
+    halfAt: (above) => halfW(by - above),
+  };
+}
+
+const pick3 = (rng: Rng, a: RGB, b: RGB, c: RGB): RGB => {
+  const r = rng();
+  return r < 0.34 ? a : r < 0.67 ? b : c;
+};
+
+type YFn = (y: number) => number;
+
+/** The mottled, flaking bark of a London plane. */
+function paintPlaneBark(ctx: CanvasRenderingContext2D, rng: Rng, o: TrunkOpts, by: number, center: YFn, halfW: YFn, patches: number) {
+  const tones: RGB[] = [
+    mix(o.bark, [120, 112, 88], 0.45),
+    mix(o.bark, [86, 96, 70], 0.4),
+    mix(o.bark, [20, 18, 14], 0.45),
+    mix(o.bark, [150, 140, 110], 0.3),
+  ];
+  for (let i = 0; i < patches; i++) {
+    const y = rng() * by;
+    const x = center(y) + (rng() - 0.5) * 2 * halfW(y);
+    ctx.fillStyle = rgba(tones[i % tones.length], range(rng, 0.18, 0.5));
+    ctx.beginPath();
+    ctx.ellipse(x, y, range(rng, 2, o.w * 0.18), range(rng, 3, o.w * 0.35), range(rng, -0.4, 0.4), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const fiss = new Path2D();
+  for (let i = 0; i < patches * 0.6; i++) {
+    const y = rng() * by;
+    const x = center(y) + (rng() - 0.5) * 2 * halfW(y);
+    const l = range(rng, 6, 40);
+    fiss.moveTo(x, y);
+    fiss.lineTo(x + range(rng, -1.5, 1.5), y - l);
+  }
+  ctx.strokeStyle = rgba([10, 8, 6], 0.28);
+  ctx.lineWidth = 0.9;
+  ctx.stroke(fiss);
+}
+
+/** Pale grey-green lichen in loose colonies. */
+function lichen(
+  ctx: CanvasRenderingContext2D,
+  rng: Rng,
+  noise: Noise,
+  o: TrunkOpts,
+  by: number,
+  surf: (y: number, u: number) => number,
+  randU: () => number,
+  count: number,
+  seed: number,
+) {
+  for (let i = 0; i < count * 0.8; i++) {
+    const y = rng() * by;
+    const u = randU();
+    if (noise.noise2(u * 1.5 + seed, y * 0.012) < 0.15) continue;
+    ctx.fillStyle = rgba(mix([150, 168, 136], [190, 196, 160], rng()), range(rng, 0.2, 0.5));
+    ctx.beginPath();
+    ctx.arc(surf(y, u), y, range(rng, 0.8, 3) * Math.sqrt(1 - u * u) + 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Darker, coarser bark near the ground, where trunks weather the most. */
+function roughBase(ctx: CanvasRenderingContext2D, rng: Rng, o: TrunkOpts, by: number, center: YFn, halfW: YFn, col: RGB, reach: number) {
+  const top = by - o.h * reach;
+  const g = ctx.createLinearGradient(0, top, 0, by);
+  g.addColorStop(0, rgba(col, 0));
+  g.addColorStop(1, rgba(col, 0.75));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, top, ctx.canvas.width, by - top + 8);
+  ctx.lineCap = "round";
+  for (let i = 0; i < o.w * reach * 14; i++) {
+    const y = by - Math.pow(rng(), 1.5) * o.h * reach;
+    const x = center(y) + (rng() - 0.5) * 2.2 * halfW(y);
+    ctx.strokeStyle = rgba(mix(col, [0, 0, 0], 0.4), range(rng, 0.25, 0.6));
+    ctx.lineWidth = range(rng, 0.8, 2.2);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + range(rng, -1.5, 1.5), y - range(rng, 4, 18));
+    ctx.stroke();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -542,7 +795,7 @@ export function makeBush(rng: Rng, o: PlantOpts): Sprite {
 // Individual leaves (drawn thousands of times per frame, so keep them small)
 // ---------------------------------------------------------------------------------------------
 
-export type LeafShape = "broad" | "ovate";
+export type LeafShape = "broad" | "ovate" | "oak" | "maple" | "blossom";
 
 export interface LeafSprite {
   img: HTMLCanvasElement;
@@ -551,9 +804,11 @@ export interface LeafSprite {
 }
 
 export function makeLeaf(rng: Rng, shape: LeafShape, color: RGB, opts: { underside?: boolean; px?: number; backlit?: number } = {}): LeafSprite {
+  if (shape === "maple" || shape === "blossom") return makeRadialLeaf(rng, shape, color, opts);
   const L = opts.px ?? 96;
   const broad = shape === "broad";
-  const aspect = broad ? 0.74 : 0.48;
+  const oak = shape === "oak";
+  const aspect = broad ? 0.74 : oak ? 0.6 : 0.48;
   const H = L * aspect;
   const { c, ctx } = makeCanvas(L, H);
   const cy = H / 2;
@@ -562,12 +817,15 @@ export function makeLeaf(rng: Rng, shape: LeafShape, color: RGB, opts: { undersi
   const x0 = L * 0.11;
   const len = L * 0.88;
   const hw = H * 0.47;
-  const peak = broad ? 0.62 : 0.8;
-  const serr = broad ? 0.04 : 0.05;
+  const peak = broad ? 0.62 : oak ? 0.72 : 0.8;
+  const serr = broad ? 0.04 : oak ? 0 : 0.05;
   const asym = range(rng, -0.06, 0.06);
+  // oak leaves have deep rounded lobes
+  const lobes = (t: number, side: number) =>
+    oak ? 0.5 + 0.5 * Math.pow(Math.abs(Math.sin(t * Math.PI * 4.5 + 0.35 + side * 0.25)), 0.5) : 1;
   const width = (t: number, side: number) =>
     hw * Math.pow(Math.sin(Math.PI * Math.pow(t, peak)), broad ? 0.7 : 0.85) * (1 - 0.22 * t) * (1 + side * asym) *
-    (1 + serr * Math.sin(t * 64 + (side > 0 ? 1 : 0)));
+    (1 + serr * Math.sin(t * 64 + (side > 0 ? 1 : 0))) * lobes(t, side);
   const N = 48;
   blade.moveTo(x0, cy);
   for (let i = 1; i <= N; i++) {
@@ -633,6 +891,107 @@ export function makeLeaf(rng: Rng, shape: LeafShape, color: RGB, opts: { undersi
   ctx.moveTo(0, cy);
   ctx.lineTo(x0 + L * 0.02, cy);
   ctx.stroke();
+  return { img: c, aspect };
+}
+
+/** Palmate maple leaves and five-petalled cherry blossoms, both drawn around a centre point. */
+function makeRadialLeaf(rng: Rng, shape: "maple" | "blossom", color: RGB, opts: { underside?: boolean; px?: number; backlit?: number }): LeafSprite {
+  const L = opts.px ?? 96;
+  const aspect = 1;
+  const { c, ctx } = makeCanvas(L, L);
+  const cx = L * 0.54;
+  const cy = L / 2;
+  const R = L * 0.45;
+  const backlit = opts.backlit ?? 0.5;
+  let base = color;
+  if (opts.underside) base = mix(color, shape === "blossom" ? [255, 240, 244] : [210, 190, 150], 0.3);
+  const fill = (path: Path2D, r: number) => {
+    const g = ctx.createRadialGradient(cx - r * 0.2, cy, r * 0.05, cx, cy, r * 1.05);
+    g.addColorStop(0, rgba(mix(base, [255, 250, 215], 0.25 * backlit + 0.06)));
+    g.addColorStop(0.7, rgba(base));
+    g.addColorStop(1, rgba(mix(base, [30, 10, 6], 0.28)));
+    ctx.fillStyle = g;
+    ctx.fill(path);
+  };
+  // stalk
+  ctx.strokeStyle = rgba(shape === "blossom" ? [92, 60, 40] : mix(base, [70, 30, 10], 0.5));
+  ctx.lineWidth = L * 0.024;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, cy);
+  ctx.lineTo(cx - R * (shape === "blossom" ? 0.15 : 0.3), cy);
+  ctx.stroke();
+  if (shape === "maple") {
+    const tips = [
+      [0, 1],
+      [-0.95, 0.88],
+      [0.95, 0.88],
+      [-1.9, 0.55],
+      [1.9, 0.55],
+    ];
+    const outline = new Path2D();
+    const N = 140;
+    for (let i = 0; i <= N; i++) {
+      const a = -Math.PI + (i / N) * Math.PI * 2;
+      let lobe = 0;
+      for (const [ta, amp] of tips) {
+        let d = a - ta;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        lobe = Math.max(lobe, amp * Math.exp(-((d / 0.34) ** 2)));
+      }
+      const r = R * (0.3 + 0.7 * lobe) * (1 + 0.05 * Math.sin(a * 30 + rng() * 0.4));
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) outline.moveTo(x, y);
+      else outline.lineTo(x, y);
+    }
+    outline.closePath();
+    fill(outline, R);
+    ctx.save();
+    ctx.clip(outline);
+    ctx.strokeStyle = rgba(mix(base, [255, 230, 150], 0.3 * backlit + 0.1), 0.55);
+    ctx.lineWidth = L * 0.014;
+    ctx.beginPath();
+    for (const [ta, amp] of tips) {
+      ctx.moveTo(cx - R * 0.2, cy);
+      ctx.lineTo(cx + Math.cos(ta) * R * amp * 0.95, cy + Math.sin(ta) * R * amp * 0.95);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.strokeStyle = rgba(mix(base, [20, 0, 0], 0.5), 0.25);
+    ctx.lineWidth = L * 0.01;
+    ctx.stroke(outline);
+  } else {
+    const turn = rng() * Math.PI;
+    for (let k = 0; k < 5; k++) {
+      const a = turn + (k / 5) * Math.PI * 2 + range(rng, -0.08, 0.08);
+      const petal = new Path2D();
+      const tipX = cx + Math.cos(a) * R;
+      const tipY = cy + Math.sin(a) * R;
+      const nx = -Math.sin(a) * R * 0.42;
+      const ny = Math.cos(a) * R * 0.42;
+      petal.moveTo(cx, cy);
+      petal.bezierCurveTo(cx + Math.cos(a) * R * 0.45 + nx, cy + Math.sin(a) * R * 0.45 + ny, tipX + nx * 0.8, tipY + ny * 0.8, tipX - Math.cos(a) * R * 0.1, tipY - Math.sin(a) * R * 0.1);
+      petal.bezierCurveTo(tipX - nx * 0.8, tipY - ny * 0.8, cx + Math.cos(a) * R * 0.45 - nx, cy + Math.sin(a) * R * 0.45 - ny, cx, cy);
+      fill(petal, R);
+      ctx.strokeStyle = rgba(mix(base, [120, 40, 70], 0.4), 0.18);
+      ctx.lineWidth = L * 0.008;
+      ctx.stroke(petal);
+    }
+    ctx.fillStyle = rgba([190, 70, 100], 0.85);
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 0.16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = rgba([250, 214, 120], 0.9);
+    for (let k = 0; k < 9; k++) {
+      const a = rng() * Math.PI * 2;
+      const d = R * range(rng, 0.18, 0.3);
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, L * 0.012, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   return { img: c, aspect };
 }
 
