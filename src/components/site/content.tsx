@@ -5,20 +5,6 @@ import React, { useState } from "react";
 export const GITHUB_URL = "https://github.com/NisargPatel926";
 export const LINKEDIN_URL = "https://www.linkedin.com/in/nisarg-rajesh-patel/";
 
-export const PROJECTS = [
-  {
-    name: "Civic Search",
-    url: "https://github.com/NisargPatel926/civic-search",
-    blurb:
-      "Pick the issues you care about and drop in your address to get one page: the reporting to read, bills moving at every level of government, laws already on the books, and the people you can call — all drawn as a relationship map.",
-  },
-  {
-    name: "AO Community Closet",
-    url: "https://ao-community-closet.netlify.app/",
-    blurb:
-      "A small lending marketplace for a friend group: people list clothes and other things with photos, and friends borrow them by adding to a cart and checking out.",
-  },
-];
 
 export const RESUME = {
   education: [
@@ -118,7 +104,7 @@ const EDUCATION = [
   },
 ];
 
-export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "projects" | "contact") => void }) {
+export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "creative" | "contact") => void }) {
   const skills = RESUME.skills.map((l) => {
     const [group, list] = l.split(": ");
     return { group, items: list.split(", ") };
@@ -173,30 +159,6 @@ export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "projects
         </ExtLink>
         <ExtLink href={GITHUB_URL} className="pn-btn">
           GitHub ↗
-        </ExtLink>
-      </div>
-    </div>
-  );
-}
-
-export function ProjectsSection() {
-  return (
-    <div className="pn-projects">
-      <p className="pn-lead pn-lead-sm">Things I build on the side, mostly to learn something new.</p>
-      <div className="pn-project-grid">
-        {PROJECTS.map((p) => (
-          <a key={p.name} className="pn-project" href={p.url} target="_blank" rel="noopener noreferrer">
-            <div className="pn-project-name">
-              {p.name} <span aria-hidden="true">↗</span>
-            </div>
-            <p>{p.blurb}</p>
-            <div className="pn-project-host">{new URL(p.url).hostname.replace(/^www\./, "")}</div>
-          </a>
-        ))}
-      </div>
-      <div className="pn-actions">
-        <ExtLink href={GITHUB_URL} className="pn-btn">
-          More on GitHub ↗
         </ExtLink>
       </div>
     </div>

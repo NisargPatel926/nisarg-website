@@ -5,7 +5,8 @@ import ExperienceExplorer from "@/components/experience/ExperienceExplorer";
 import MorphIndicator from "@/components/nav/MorphIndicator";
 import SeasonIcon from "@/components/nav/SeasonIcon";
 import { HEROES, HeroId } from "@/components/forest/heroes";
-import { AboutSection, ContactSection, ProjectsSection, ResumeText } from "./content";
+import { AboutSection, ContactSection, ResumeText } from "./content";
+import CreativeSection from "./CreativeSection";
 
 export interface PanelState {
   id: HeroId;
@@ -16,7 +17,11 @@ export interface PanelState {
 }
 
 const MORPH_MS = 640;
+/** How long the glass takes to grow or shrink when you switch sections. */
+const RESIZE_MS = 520;
 const EASE = "cubic-bezier(.2,.8,.22,1)";
+/** Soft settle with no overshoot, for resizing between sections. */
+const EASE_RESIZE = "cubic-bezier(.32,.72,0,1)";
 
 const rectFrames = (r: DOMRect, radius: number) => ({
   left: `${r.left}px`,
@@ -29,6 +34,10 @@ const rectFrames = (r: DOMRect, radius: number) => ({
 /**
  * The glass panel that grows out of a tree's tag. A plain glass "ghost" morphs between the tag and
  * the panel's rectangle (animating its real size, so corners stay round), then hands over to the panel.
+ *
+ * Switching sections lays the new section out once, at its final size, then lets the glass behind it
+ * grow or shrink to fit while the new content is revealed with it. Nothing inside reflows mid-animation,
+ * which is what keeps it smooth.
  */
 export default function TreePanel({
   state,
@@ -36,16 +45,19 @@ export default function TreePanel({
   origin,
   reducedMotion,
   onChange,
+  onLanding,
   onClosed,
   onNavigate,
 }: {
   state: PanelState;
   /** bump to close from outside (e.g. the address bar was cleared) */
   closeSignal: number;
-  /** where a tree's tag is on screen, to grow from and shrink back into */
-  origin: (id: HeroId) => DOMRect | null;
+  /** where a tree's tag is on screen (and how it's tilted), to grow from and shrink back into */
+  origin: (id: HeroId) => { rect: DOMRect; tilt: number } | null;
   reducedMotion: boolean;
   onChange: (next: PanelState) => void;
+  /** the closing glass has nearly reached the tag: show the tag again so the two cross-fade */
+  onLanding: () => void;
   onClosed: () => void;
   onNavigate: (topic: string) => void;
 }) {
@@ -54,6 +66,13 @@ export default function TreePanel({
   const scrimRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  /** where the glass was just before a section change, including mid-animation */
+  const fromRect = useRef<DOMRect | null>(null);
+  const settledRect = useRef<DOMRect | null>(null);
+  const resizeAnims = useRef<Animation[]>([]);
   const closing = useRef(false);
   const [phase, setPhase] = useState<"opening" | "open" | "closing">("opening");
   const hero = HEROES.find((h) => h.id === state.id)!;
@@ -66,7 +85,7 @@ export default function TreePanel({
     const scrim = scrimRef.current;
     if (!dialog || !ghost || !scrim) return;
     dialog.focus({ preventScroll: true });
-    const from = origin(state.id);
+    const from = origin(state.id)?.rect;
     if (reducedMotion || !from) {
       ghost.style.display = "none";
       const a = dialog.animate([{ opacity: 0 }, { opacity: 1 }], { duration: reducedMotion ? 120 : 260 });
@@ -107,8 +126,10 @@ export default function TreePanel({
     const ghost = ghostRef.current;
     const scrim = scrimRef.current;
     if (!dialog || !ghost || !scrim) return onClosed();
-    const from = dialog.getBoundingClientRect();
-    const to = origin(state.id);
+    for (const a of resizeAnims.current) a.cancel();
+    const from = surfaceRef.current?.getBoundingClientRect() ?? dialog.getBoundingClientRect();
+    const target = origin(state.id);
+    const to = target?.rect;
     scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: reducedMotion ? 120 : MORPH_MS, easing: "ease-in", fill: "forwards" });
     if (reducedMotion || !to) {
       const a = dialog.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: "forwards" });
@@ -117,13 +138,24 @@ export default function TreePanel({
     }
     dialog.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" });
     ghost.style.display = "block";
-    const g = ghost.animate([{ ...rectFrames(from, 22), opacity: 1 }, { ...rectFrames(to, 10), opacity: 0.85, offset: 0.85 }, { ...rectFrames(to, 10), opacity: 0 }], {
-      duration: MORPH_MS,
-      easing: EASE,
-      fill: "forwards",
-    });
-    g.onfinish = onClosed;
-  }, [onClosed, origin, reducedMotion, state.id]);
+    // the glass lands on the tag at the tag's own tilt, then the tag takes over underneath it
+    // eased shrink for the first 80%, then a short linear fade once it sits exactly on the tag
+    const total = MORPH_MS + 120;
+    const g = ghost.animate(
+      [
+        { ...rectFrames(from, 22), rotate: "0deg", opacity: 1, easing: EASE },
+        { ...rectFrames(to, 12), rotate: `${target.tilt}deg`, opacity: 1, offset: 0.8, easing: "linear" },
+        { ...rectFrames(to, 12), rotate: `${target.tilt}deg`, opacity: 0 },
+      ],
+      { duration: total, fill: "forwards" },
+    );
+    // the tag starts fading back in just before the glass arrives, so the board never blinks out
+    const landing = window.setTimeout(onLanding, total * 0.68);
+    g.onfinish = () => {
+      window.clearTimeout(landing);
+      onClosed();
+    };
+  }, [onClosed, onLanding, origin, reducedMotion, state.id]);
 
   const firstSignal = useRef(closeSignal);
   useEffect(() => {
@@ -137,6 +169,63 @@ export default function TreePanel({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [close]);
+
+  // Grow or shrink the glass from where it was to the new section's size. Runs before paint.
+  const firstLayout = useRef(true);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const surface = surfaceRef.current;
+    const content = contentRef.current;
+    const body = bodyRef.current;
+    const from = fromRect.current ?? settledRect.current;
+    fromRect.current = null;
+    if (firstLayout.current) {
+      firstLayout.current = false;
+      return;
+    }
+    if (!dialog || !surface || !content || !body || !from || reducedMotion || closing.current) return;
+    for (const a of resizeAnims.current) a.cancel();
+    const to = dialog.getBoundingClientRect();
+    const dx = from.left - to.left;
+    const dy = from.top - to.top;
+    const dr = from.right - to.right;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(from.width - to.width) < 1 && Math.abs(from.height - to.height) < 1) {
+      resizeAnims.current = [body.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: "ease-out" })];
+      return;
+    }
+    const timing = { duration: RESIZE_MS, easing: EASE_RESIZE };
+    const inset = (t: number, r: number, b: number, l: number) =>
+      `inset(${Math.max(0, t)}px ${Math.max(0, r)}px ${Math.max(0, b)}px ${Math.max(0, l)}px round 22px)`;
+    resizeAnims.current = [
+      surface.animate(
+        [
+          { left: `${dx}px`, top: `${dy}px`, width: `${from.width}px`, height: `${from.height}px` },
+          { left: "0px", top: "0px", width: `${to.width}px`, height: `${to.height}px` },
+        ],
+        timing,
+      ),
+      // the new content is revealed exactly as far as the glass has grown
+      content.animate(
+        [{ clipPath: inset(dy, to.right - from.right, to.bottom - from.bottom, dx) }, { clipPath: inset(0, 0, 0, 0) }],
+        timing,
+      ),
+      body.animate(
+        [
+          { opacity: 0, transform: "translateY(8px)" },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 380, delay: 70, easing: "cubic-bezier(.2,.7,.3,1)", fill: "backwards" },
+      ),
+    ];
+    if (closeRef.current) {
+      resizeAnims.current.push(closeRef.current.animate([{ transform: `translate(${dr}px, ${dy}px)` }, { transform: "none" }], timing));
+    }
+  }, [state.id, state.text, reducedMotion]);
+
+  // remember the settled size, for changes that come from outside (the address bar)
+  useLayoutEffect(() => {
+    settledRect.current = dialogRef.current?.getBoundingClientRect() ?? null;
+  });
 
   // a new section starts at the top, with its tab in view on narrow screens
   useEffect(() => {
@@ -168,7 +257,12 @@ export default function TreePanel({
     }
   };
 
-  const go = (id: HeroId) => onChange({ id });
+  /** Switch sections, noting where the glass is right now so the resize starts from there. */
+  const change = (next: PanelState) => {
+    fromRect.current = surfaceRef.current?.getBoundingClientRect() ?? null;
+    onChange(next);
+  };
+  const go = (id: HeroId) => change({ id });
 
   return (
     <div className={`pn-layer is-${phase}`}>
@@ -176,7 +270,7 @@ export default function TreePanel({
       <div ref={ghostRef} className="pn-ghost forest-glass" aria-hidden="true" />
       <div
         ref={dialogRef}
-        className={`pn-dialog forest-glass ${wide ? "is-wide" : ""}`}
+        className={`pn-dialog ${wide ? "is-wide" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="pn-title"
@@ -184,49 +278,68 @@ export default function TreePanel({
         onKeyDown={trap}
         style={{ "--tone": hero.tone } as React.CSSProperties}
       >
-        <div className="pn-head">
-          <h2 id="pn-title" className="sr-only">
-            {hero.label}
-          </h2>
-          <div className="pn-tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
-            <MorphIndicator containerRef={tabsRef} activeKey={state.id} tone={hero.tone} nail />
-            {HEROES.map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                role="tab"
-                aria-selected={h.id === state.id}
-                data-morph-key={h.id}
-                className={`forest-nav-btn ${h.id === state.id ? "is-active" : ""}`}
-                style={{ "--tone": h.tone } as React.CSSProperties}
-                onClick={() => go(h.id)}
-              >
-                <SeasonIcon season={h.season} />
-                {h.label}
-              </button>
-            ))}
+        <div ref={surfaceRef} className="pn-surface forest-glass" aria-hidden="true" />
+        <button
+          ref={closeRef}
+          type="button"
+          className="pn-close"
+          onClick={close}
+          aria-label="Close and go back to the forest"
+          title="Back to the forest (Esc)"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+        <div ref={contentRef} className="pn-content">
+          <div className="pn-head">
+            <h2 id="pn-title" className="sr-only">
+              {hero.label}
+            </h2>
+            <div className="pn-tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
+              <MorphIndicator containerRef={tabsRef} activeKey={state.id} tone={hero.tone} nail />
+              {HEROES.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={h.id === state.id}
+                  data-morph-key={h.id}
+                  className={`forest-nav-btn ${h.id === state.id ? "is-active" : ""}`}
+                  style={{ "--tone": h.tone } as React.CSSProperties}
+                  onClick={() => go(h.id)}
+                >
+                  <SeasonIcon season={h.season} />
+                  {h.short ? (
+                    <>
+                      <span className="tab-long">{h.label}</span>
+                      <span className="tab-short" aria-hidden="true">
+                        {h.short}
+                      </span>
+                    </>
+                  ) : (
+                    h.label
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
-          <button type="button" className="pn-close" onClick={close} aria-label="Close and go back to the forest" title="Back to the forest (Esc)">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
-          </button>
-        </div>
-        <div className="pn-body forest-scroll" ref={bodyRef}>
-          {state.id === "about" && <AboutSection onOpen={go} />}
-          {state.id === "experience" &&
-            (state.text ? (
-              <ResumeText onBack={() => onChange({ id: "experience" })} />
-            ) : (
-              <ExperienceExplorer
-                key={state.topic ?? ""}
-                initial={state.topic}
-                onPlainText={() => onChange({ id: "experience", text: true })}
-                onNavigate={onNavigate}
-              />
-            ))}
-          {state.id === "projects" && <ProjectsSection />}
-          {state.id === "contact" && <ContactSection />}
+          <div className="pn-body forest-scroll" ref={bodyRef}>
+            {state.id === "about" && <AboutSection onOpen={go} />}
+            {state.id === "experience" &&
+              (state.text ? (
+                <ResumeText onBack={() => change({ id: "experience" })} />
+              ) : (
+                <ExperienceExplorer
+                  key={state.topic ?? ""}
+                  initial={state.topic}
+                  onPlainText={() => change({ id: "experience", text: true })}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            {state.id === "creative" && <CreativeSection />}
+            {state.id === "contact" && <ContactSection />}
+          </div>
         </div>
       </div>
     </div>

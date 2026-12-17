@@ -419,7 +419,7 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 0.1rem;
-  padding: 1.15rem 0.95rem 0.6rem;
+  padding: 1.15rem 0.95rem 0.7rem;
   min-width: 6.4rem;
   border-radius: 12px;
   color: #f4efdd;
@@ -486,13 +486,6 @@ body {
   width: 15px;
   height: 15px;
 }
-.tree-tag-kind {
-  font-size: 0.62rem;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--tone) 70%, #e9efe3);
-  opacity: 0.85;
-}
 
 @media (max-width: 719px) {
   .stage-title {
@@ -513,15 +506,16 @@ body {
   .tree-tag-label {
     font-size: 1rem;
     gap: 0.25rem;
+    /* "Creative Pursuits" takes two short lines on a phone */
+    max-width: 5.6rem;
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
   }
   .tree-tag-label .season-icon {
     display: none;
   }
-  .tree-tag-kind {
-    font-size: 0.55rem;
-    letter-spacing: 0.18em;
   }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .tree-tag:hover,
@@ -536,14 +530,17 @@ body {
 /* ==========================================================================
    The glass panel that grows out of a tree's tag
    ========================================================================== */
+/* The panel hangs from a fixed top edge, so switching sections only grows or shrinks it downward
+   and sideways; the tabs never jump. */
 .pn-layer {
+  --pn-top: clamp(1rem, 7vh, 4.5rem);
   position: fixed;
   inset: 0;
   z-index: 30;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 1rem;
+  padding: var(--pn-top) 1rem 1rem;
 }
 .pn-layer.is-closing {
   pointer-events: none;
@@ -568,25 +565,43 @@ body {
   flex-direction: column;
   width: 100%;
   max-width: 48rem;
-  max-height: calc(100dvh - 2rem);
+  max-height: calc(100dvh - var(--pn-top) - 1rem);
   border-radius: 22px;
   color: #e9efe3;
   outline: none;
-  transition: max-width 0.5s cubic-bezier(0.2, 0.8, 0.22, 1);
+}
+/* The glass is its own layer so it can grow or shrink between sections while the content
+   is already laid out at its final size. */
+.pn-surface {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  pointer-events: none;
+}
+.pn-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
 }
 .pn-dialog.is-wide {
   max-width: 72rem;
 }
 .pn-head {
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1rem 1rem 0.85rem 1.35rem;
+  justify-content: center;
+  padding: 1rem 3.6rem 0.85rem;
   border-bottom: 1px solid rgba(214, 236, 200, 0.1);
 }
 .pn-tabs {
   position: relative;
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   gap: 0.4rem;
   overflow-x: auto;
@@ -599,7 +614,10 @@ body {
   flex: none;
 }
 .pn-close {
-  flex: none;
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 2.2rem;
@@ -628,14 +646,20 @@ body {
 }
 @media (max-width: 640px) {
   .pn-layer {
-    padding: 0.5rem;
+    --pn-top: 0.5rem;
+    padding: var(--pn-top) 0.5rem 0.5rem;
   }
-  .pn-dialog {
-    max-height: calc(100dvh - 1rem);
+  .pn-dialog,
+  .pn-surface {
     border-radius: 18px;
   }
   .pn-head {
-    padding: 0.75rem 0.6rem 0.7rem 0.75rem;
+    justify-content: flex-start;
+    padding: 0.75rem 3rem 0.7rem 0.75rem;
+  }
+  .pn-close {
+    top: 0.75rem;
+    right: 0.6rem;
   }
   .pn-tabs {
     gap: 0.25rem;
@@ -776,46 +800,124 @@ body {
   outline: 2px solid rgba(232, 199, 122, 0.75);
   outline-offset: 2px;
 }
-.pn-project-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.9rem;
-  margin-top: 1.1rem;
+/* Creative Pursuits: videos and art */
+.cr-root section {
+  margin-top: 1.5rem;
 }
-.pn-project {
-  display: block;
-  padding: 1.1rem 1.15rem 1rem;
+.cr-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.2rem;
+  padding: 1.1rem 1.2rem;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(214, 236, 200, 0.12);
-  transition: border-color 0.2s, background 0.2s, transform 0.25s;
+  border: 1px dashed color-mix(in srgb, var(--tone) 45%, transparent);
+  background: rgba(232, 154, 94, 0.05);
+  color: color-mix(in srgb, var(--tone) 60%, #e9efe3);
 }
-.pn-project:hover {
-  border-color: color-mix(in srgb, var(--tone) 70%, transparent);
-  background: rgba(232, 154, 94, 0.07);
-  transform: translateY(-2px);
+.cr-empty p {
+  color: rgba(233, 239, 227, 0.85);
 }
-.pn-project:focus-visible {
-  outline: 2px solid rgba(232, 199, 122, 0.75);
-  outline-offset: 2px;
+.cr-videos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
 }
-.pn-project-name {
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: 1.4rem;
+.cr-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(3, 12, 9, 0.5);
+  border: 1px solid rgba(214, 236, 200, 0.14);
+}
+.cr-frame iframe,
+.cr-frame video,
+.cr-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.cr-cover {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  background: none;
+}
+.cr-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.4s ease, filter 0.3s;
+}
+.cr-cover svg {
+  position: relative;
+  transition: transform 0.25s;
+}
+.cr-cover:hover img {
+  transform: scale(1.03);
+  filter: brightness(1.08);
+}
+.cr-cover:hover svg {
+  transform: scale(1.08);
+}
+.cr-cover:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.8);
+  outline-offset: -2px;
+}
+.cr-video figcaption,
+.cr-art figcaption {
+  margin-top: 0.55rem;
+}
+.cr-title {
   font-weight: 600;
   color: #f6e2c6;
 }
-.pn-project p {
-  margin-top: 0.45rem;
-  font-size: 0.92rem;
-  line-height: 1.6;
-  color: rgba(233, 239, 227, 0.85);
-}
-.pn-project-host {
-  margin-top: 0.7rem;
-  font-size: 0.75rem;
+.cr-meta {
+  margin-left: 0.5rem;
+  font-size: 0.8rem;
   color: #8fa89b;
 }
+.cr-video p {
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: rgba(233, 239, 227, 0.82);
+}
+/* artwork keeps its own proportions in a masonry of columns */
+.cr-gallery {
+  columns: 3 12rem;
+  column-gap: 1rem;
+}
+.cr-art {
+  break-inside: avoid;
+  margin-bottom: 1rem;
+}
+.cr-art a {
+  display: block;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(214, 236, 200, 0.14);
+}
+.cr-art img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: transform 0.4s ease;
+}
+.cr-art a:hover img {
+  transform: scale(1.03);
+}
+.cr-art a:focus-visible {
+  outline: 2px solid rgba(232, 199, 122, 0.8);
+  outline-offset: 2px;
+}
+
 .pn-form {
   margin-top: 1rem;
   display: grid;
@@ -869,7 +971,21 @@ body {
   color: #e9efe3;
   margin-bottom: 1.4rem;
 }
+.tab-short {
+  display: none;
+}
 @media (max-width: 430px) {
+  .tab-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .tab-short {
+    display: inline;
+  }
   /* four tabs and the close button fit across a phone without the icons */
   .pn-tabs .forest-nav-btn .season-icon {
     display: none;
@@ -881,8 +997,7 @@ body {
 }
 @media (max-width: 640px) {
   .pn-impact,
-  .pn-cols,
-  .pn-project-grid {
+  .pn-cols {
     grid-template-columns: 1fr;
   }
   .pn-impact {
