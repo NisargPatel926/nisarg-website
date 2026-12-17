@@ -6,6 +6,7 @@ import ModelLaunches from "./ModelLaunches";
 import OrchestrateDemo from "./OrchestrateDemo";
 import { BobPackages, CustomRuntimes, GovernanceHub, PricingGTM, SeaStraws, StrategyOps, WeaveGrid } from "./Visuals";
 import { Metric } from "./ui";
+import MorphIndicator from "../nav/MorphIndicator";
 
 interface Project {
   id: string;
@@ -217,6 +218,8 @@ export default function ExperienceExplorer({
   const [pi, setPi] = useState(start.pi);
   const contentRef = useRef<HTMLDivElement>(null);
   const rolesRef = useRef<HTMLDivElement>(null);
+  const catsRef = useRef<HTMLDivElement>(null);
+  const projectsRef = useRef<HTMLDivElement>(null);
   const first = useRef(true);
 
   const cat = CATEGORIES[ci];
@@ -254,9 +257,10 @@ export default function ExperienceExplorer({
   return (
     // Clicks inside the explorer shouldn't pull focus back to the prompt.
     <div className="xp-root" onClick={(e) => e.stopPropagation()}>
-      <div className="xp-cats" role="tablist" aria-label="Experience categories">
+      <div className="xp-cats" role="tablist" aria-label="Experience categories" ref={catsRef}>
+        <MorphIndicator containerRef={catsRef} activeKey={cat.id} variant="underline" />
         {CATEGORIES.map((c, i) => (
-          <button key={c.id} type="button" role="tab" aria-selected={i === ci} className={`xp-cat ${i === ci ? "is-active" : ""}`} onClick={() => pickCategory(i)}>
+          <button key={c.id} type="button" role="tab" aria-selected={i === ci} data-morph-key={c.id} className={`xp-cat ${i === ci ? "is-active" : ""}`} onClick={() => pickCategory(i)}>
             {c.label}
           </button>
         ))}
@@ -279,9 +283,10 @@ export default function ExperienceExplorer({
 
       <div className="xp-content" ref={contentRef}>
         {role.projects.length > 1 && (
-          <div className="xp-projects" role="tablist" aria-label={`Projects as ${role.title}`}>
+          <div className="xp-projects" role="tablist" aria-label={`Projects as ${role.title}`} ref={projectsRef}>
+            <MorphIndicator containerRef={projectsRef} activeKey={project.id} />
             {role.projects.map((p, i) => (
-              <button key={p.id} type="button" role="tab" aria-selected={i === pi} className={`xp-project ${i === pi ? "is-active" : ""}`} onClick={() => setPi(i)}>
+              <button key={p.id} type="button" role="tab" aria-selected={i === pi} data-morph-key={p.id} className={`xp-project ${i === pi ? "is-active" : ""}`} onClick={() => setPi(i)}>
                 {p.label}
               </button>
             ))}

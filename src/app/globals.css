@@ -149,26 +149,178 @@ body {
   gap: 0.6rem 1.2rem;
 }
 .forest-nav-cmds {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+/* Each button carries its season's color in --tone (spring, summer, autumn, winter, bloom). */
 .forest-nav-btn {
+  --tone: #e8c77a;
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-size: 0.85rem;
   font-weight: 500;
-  padding: 0.35rem 0.9rem;
+  padding: 0.35rem 0.9rem 0.35rem 0.75rem;
   border-radius: 999px;
-  border: 1px solid rgba(232, 199, 122, 0.4);
-  background: rgba(232, 199, 122, 0.08);
-  color: #f3e6c4;
+  border: 1px solid color-mix(in srgb, var(--tone) 42%, transparent);
+  background: color-mix(in srgb, var(--tone) 7%, transparent);
+  color: #f1ecdb;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
 }
 .forest-nav-btn:hover {
-  background: #e8c77a;
-  border-color: #e8c77a;
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  border-color: var(--tone);
+  color: #fffaf0;
+}
+.season-icon {
+  flex: none;
+  color: var(--tone);
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s;
+}
+.forest-nav-btn:hover .season-icon {
+  transform: rotate(-14deg) scale(1.12);
+}
+/* The lit button lets the traveling indicator show through; its ink darkens as the indicator arrives. */
+.forest-nav-btn.is-active {
+  background: transparent;
+  border-color: transparent;
   color: #13261d;
+  transition: background 0.2s, border-color 0.2s, color 0.2s 0.24s;
+}
+.forest-nav-btn.is-active .season-icon {
+  color: #13261d;
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s 0.24s;
+}
+
+/* ---------- Morphing nav indicator (components/nav/MorphIndicator.tsx) ---------- */
+.morph {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: var(--morph-r);
+  transform-origin: 50% 0;
+  transition:
+    left 0.42s cubic-bezier(0.65, 0, 0.35, 1),
+    right 0.42s cubic-bezier(0.65, 0, 0.35, 1),
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+/* Leading edge goes first and the trailing edge catches up, so the indicator stretches as it travels. */
+.morph.to-right {
+  transition:
+    right 0.3s cubic-bezier(0.3, 0.7, 0.3, 1),
+    left 0.38s cubic-bezier(0.6, 0, 0.3, 1) 0.1s,
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+.morph.to-left {
+  transition:
+    left 0.3s cubic-bezier(0.3, 0.7, 0.3, 1),
+    right 0.38s cubic-bezier(0.6, 0, 0.3, 1) 0.1s,
+    top 0.3s ease,
+    height 0.3s ease,
+    border-radius 0.26s ease,
+    background-color 0.45s ease,
+    transform 0.3s ease,
+    opacity 0.2s ease;
+}
+.morph.is-instant {
+  transition: none !important;
+  animation: none !important;
+}
+.morph.is-hidden {
+  opacity: 0;
+}
+.morph-pill {
+  background-color: var(--morph-tone, #e8c77a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 16px -6px color-mix(in srgb, var(--morph-tone, #e8c77a) 70%, transparent);
+}
+/* In flight it curls into a leaf, then lands as a pill. */
+.morph-pill.is-moving {
+  border-radius: var(--morph-r) 3px var(--morph-r) 3px;
+}
+.morph-pill.is-moving.to-right {
+  transform: scaleY(0.86) rotate(-1.2deg);
+}
+.morph-pill.is-moving.to-left {
+  transform: scaleY(0.86) rotate(1.2deg);
+}
+/* Nailed in place: it swings from the nail and comes to rest. */
+.morph.has-nail.is-landed {
+  animation: morph-swing 0.7s cubic-bezier(0.3, 1.3, 0.5, 1) 0.1s both;
+}
+.morph-nail {
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f7e9c2 0, #b48d52 50%, #5b4222 100%);
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.55);
+  animation: nail-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+@keyframes nail-in {
+  0% {
+    transform: translateY(-14px) scale(1.7);
+    opacity: 0;
+  }
+  65% {
+    transform: translateY(1px) scale(0.9);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes morph-swing {
+  0% {
+    transform: rotate(-5deg);
+  }
+  35% {
+    transform: rotate(3deg);
+  }
+  65% {
+    transform: rotate(-1.2deg);
+  }
+  100% {
+    transform: none;
+  }
+}
+.morph-underline {
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--morph-tone, #e8c77a);
+}
+@media (prefers-reduced-motion: reduce) {
+  .morph,
+  .morph-nail {
+    transition: none !important;
+    animation: none !important;
+  }
+  .morph.is-moving {
+    transform: none !important;
+    border-radius: var(--morph-r) !important;
+  }
 }
 .forest-nav-btn:focus-visible,
 .forest-cmd:focus-visible {
@@ -301,6 +453,7 @@ body {
 
 /* --- navigation: categories → roles → projects --- */
 .xp-cats {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -325,7 +478,6 @@ body {
 }
 .xp-cat.is-active {
   color: var(--xp-gold) !important;
-  border-bottom-color: var(--xp-gold);
 }
 .xp-cats-end {
   margin-left: auto;
@@ -378,6 +530,7 @@ body {
   scroll-margin: 1rem;
 }
 .xp-projects {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -400,7 +553,18 @@ body {
   color: var(--xp-text) !important;
   border-color: rgba(214, 236, 200, 0.4);
 }
-.xp-project.is-active,
+.xp-project,
+.xp-cat {
+  position: relative;
+  z-index: 1;
+}
+/* the morphing indicator supplies the fill behind the active project chip */
+.xp-project.is-active {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #13261d !important;
+  font-weight: 600;
+}
 .xp-chip.is-active,
 .xp-tab.is-active {
   background: var(--xp-gold);

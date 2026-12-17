@@ -4,6 +4,8 @@ import { useState, useRef, useEffect } from "react";
 import React from "react";
 import ForestBackground from "@/components/forest/ForestBackground";
 import ExperienceExplorer, { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
+import MorphIndicator from "@/components/nav/MorphIndicator";
+import SeasonIcon, { Season } from "@/components/nav/SeasonIcon";
 
 const COLOR_PRIMARY = "#a9d18e"; // moss — echoed commands
 const COLOR_ACCENT = "#e8c77a"; // sunlight gold — prompts & highlights
@@ -99,14 +101,16 @@ const resume = {
 
 // Commands listed by `help`, in order.
 const HELP_COMMANDS = ["about", "experience", "resume", "projects", "education", "skills", "ideas", "contact", "clear", "help"];
-// The quick-access buttons under the name.
-const NAV_COMMANDS: [string, string][] = [
-  ["about", "About"],
-  ["experience", "Experience"],
-  ["projects", "Projects"],
-  ["resume", "Resume"],
-  ["contact", "Contact"],
+// The quick-access buttons under the name, each themed after a season of the forest.
+const NAV_COMMANDS: { cmd: string; label: string; season: Season; tone: string }[] = [
+  { cmd: "about", label: "About", season: "spring", tone: "#b5dc8c" },
+  { cmd: "experience", label: "Experience", season: "summer", tone: "#ecc770" },
+  { cmd: "projects", label: "Projects", season: "autumn", tone: "#e89a5e" },
+  { cmd: "resume", label: "Resume", season: "winter", tone: "#cfe4ee" },
+  { cmd: "contact", label: "Contact", season: "bloom", tone: "#f0b3c6" },
 ];
+// Commands that show something other than a section, so no button stays lit.
+const UNNAVIGATED_COMMANDS = ["help", "education", "skills", "ideas", "impact", "github"];
 // Commands a link like /#about or /#experience-gateway may open.
 const HASH_COMMANDS = ["about", "experience", "resume", "projects", "education", "skills", "help"];
 
@@ -114,12 +118,31 @@ const HASH_COMMANDS = ["about", "experience", "resume", "projects", "education",
 const RunCommand = React.createContext<(cmd: string) => void>(() => {});
 
 /** A command name you can click instead of typing. */
-function Cmd({ cmd, children, className = "forest-cmd" }: { cmd: string; children?: React.ReactNode; className?: string }) {
+function Cmd({
+  cmd,
+  children,
+  className = "forest-cmd",
+  morphKey,
+  current,
+  tone,
+}: {
+  cmd: string;
+  children?: React.ReactNode;
+  className?: string;
+  /** Lets a MorphIndicator find this button. */
+  morphKey?: string;
+  /** Marks the section that's on screen. */
+  current?: boolean;
+  tone?: string;
+}) {
   const run = React.useContext(RunCommand);
   return (
     <button
       type="button"
       className={className}
+      data-morph-key={morphKey}
+      aria-current={current ? "true" : undefined}
+      style={tone ? ({ "--tone": tone } as React.CSSProperties) : undefined}
       onClick={(e) => {
         e.stopPropagation();
         run(cmd);
@@ -170,7 +193,21 @@ function TerminalLine({ children, color = COLOR_TEXT }: { children: React.ReactN
 }
 
 /** Name, tagline and section buttons; they sit above the terminal and never scroll away. */
-function Header() {
+function Header({ active }: { active: string | null }) {
+  const cmdsRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const current = NAV_COMMANDS.find((n) => n.cmd === active);
+
+  // On phones the buttons are a swipeable row: bring the lit one into view.
+  useEffect(() => {
+    const nav = navRef.current;
+    const btn = active ? cmdsRef.current?.querySelector<HTMLElement>(`[data-morph-key="${active}"]`) : null;
+    if (!nav || !btn || nav.scrollWidth <= nav.clientWidth) return;
+    const n = nav.getBoundingClientRect();
+    const b = btn.getBoundingClientRect();
+    if (b.left < n.left || b.right > n.right) nav.scrollBy({ left: b.left - n.left - 12, behavior: "smooth" });
+  }, [active]);
+
   return (
     <header className="forest-header">
       <div className="forest-title">
@@ -179,10 +216,19 @@ function Header() {
       <div className="forest-subtitle" style={{ color: COLOR_ACCENT }}>
         Optimist · Lifelong Learner · Always Asking Questions
       </div>
-      <nav className="forest-nav" aria-label="Sections">
-        <div className="forest-nav-cmds">
-          {NAV_COMMANDS.map(([cmd, label]) => (
-            <Cmd key={cmd} cmd={cmd} className="forest-nav-btn">
+      <nav className="forest-nav" aria-label="Sections" ref={navRef}>
+        <div className="forest-nav-cmds" ref={cmdsRef}>
+          <MorphIndicator containerRef={cmdsRef} activeKey={active} tone={current?.tone} nail />
+          {NAV_COMMANDS.map(({ cmd, label, season, tone }) => (
+            <Cmd
+              key={cmd}
+              cmd={cmd}
+              className={`forest-nav-btn ${active === cmd ? "is-active" : ""}`}
+              morphKey={cmd}
+              current={active === cmd}
+              tone={tone}
+            >
+              <SeasonIcon season={season} />
               {label}
             </Cmd>
           ))}
@@ -214,6 +260,8 @@ export default function Home() {
   const [newBlog, setNewBlog] = useState({ title: '', content: '' });
   // The visual experience explorer needs a wider, taller terminal.
   const [wide, setWide] = useState(false);
+  // The section button that stays lit for what's on screen.
+  const [section, setSection] = useState<string | null>(null);
   // When set, the next output is scrolled to its start (tall output) instead of the bottom.
   const anchorNext = useRef(false);
   // Clicked commands don't focus the prompt, so phones don't pop up a keyboard.
@@ -387,6 +435,9 @@ export default function Home() {
       return;
     }
     const lower = command.toLowerCase();
+    if (lower === "clear" || UNNAVIGATED_COMMANDS.includes(lower)) setSection(null);
+    else if (lower.startsWith("experience")) setSection("experience");
+    else if (NAV_COMMANDS.some((n) => n.cmd === lower)) setSection(lower);
     if (HASH_COMMANDS.includes(lower) || lower.startsWith("experience ")) setHash(lower);
     if (lower === "help") output = HELP_OUTPUT;
     else if (lower === "about") output = renderLines(resume.about);
@@ -483,7 +534,7 @@ export default function Home() {
         }}
       >
         <RunCommand.Provider value={runFromUI}>
-          <Header />
+          <Header active={section} />
         <div
           ref={outputRef}
           className={`forest-scroll relative ${wide ? "h-[50vh] sm:h-[60vh]" : "h-[42vh]"} overflow-y-auto whitespace-pre-wrap font-mono text-[15px] leading-relaxed mb-3 pr-2`}
