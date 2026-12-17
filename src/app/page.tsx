@@ -3,11 +3,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ForestBackground from "@/components/forest/ForestBackground";
 import type { ForestScene } from "@/components/forest/scene";
-import { HEROES, HeroId, heroLayout } from "@/components/forest/heroes";
+import { HEROES, HeroId, heroLayout, isNarrow } from "@/components/forest/heroes";
 import { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
 import SeasonIcon from "@/components/nav/SeasonIcon";
 import TreePanel, { PanelState } from "@/components/site/TreePanel";
 import { ExtLink, GITHUB_URL, LINKEDIN_URL } from "@/components/site/content";
+import { RESUME_PDF, asset } from "@/components/site/journal";
 
 /** Reads links like /#about, /#experience-gateway or the older /#resume into a panel to open. */
 function panelFromHash(hash: string): PanelState | null {
@@ -37,7 +38,10 @@ export default function Home() {
   // the closing glass is landing on its tag: show the tag so the two cross-fade
   const [landing, setLanding] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
+  // the panel is on its way back into the tree: the camera and the light head home with it
+  const [leaving, setLeaving] = useState(false);
   const sceneRef = useRef<ForestScene | null>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const anchors = useRef<Partial<Record<HeroId, HTMLDivElement | null>>>({});
   const tags = useRef<Partial<Record<HeroId, HTMLButtonElement | null>>>({});
   const returnFocus = useRef<HeroId | null>(null);
@@ -49,9 +53,17 @@ export default function Home() {
   }, []);
 
   const onLayout = useCallback((W: number, H: number) => setSize({ W, H }), []);
+  // the tree you're reading: the camera leans toward it and the forest takes on its season
+  const focus = panel && !leaving ? panel.id : null;
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   const onScene = useCallback((scene: ForestScene | null) => {
     sceneRef.current = scene;
+    scene?.setSeason(focusRef.current);
   }, []);
+  useEffect(() => {
+    sceneRef.current?.setSeason(focus);
+  }, [focus]);
 
   // Pin the tags to their trunks once both exist.
   useEffect(() => {
@@ -67,6 +79,7 @@ export default function Home() {
 
   const open = useCallback((next: PanelState) => {
     setLanding(false);
+    setLeaving(false);
     setPanel(next);
     setHash(hashFor(next));
   }, []);
@@ -77,6 +90,7 @@ export default function Home() {
       const p = panelFromHash(window.location.hash);
       if (p) returnFocus.current = p.id;
       if (p) setLanding(false);
+      if (p) setLeaving(false);
       if (p) setPanel(p);
       else setCloseSignal((n) => n + 1);
     };
@@ -99,14 +113,29 @@ export default function Home() {
       const w = tag.offsetWidth;
       const h = tag.offsetHeight;
       const tilt = size ? (heroLayout(size.W, size.H).find((p) => p.id === id)?.tilt ?? 0) : 0;
-      return { rect: new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h), tilt };
+      // where it sits with the camera at rest, wherever the camera is right now
+      let cx = r.left + r.width / 2;
+      let cy = r.top + r.height / 2;
+      const world = worldRef.current;
+      if (world) {
+        const cs = getComputedStyle(world);
+        if (cs.transform && cs.transform !== "none") {
+          const [ox, oy] = cs.transformOrigin.split(" ").map(parseFloat);
+          const p = new DOMMatrix(cs.transform).inverse().transformPoint(new DOMPoint(cx - ox, cy - oy));
+          cx = ox + p.x;
+          cy = oy + p.y;
+        }
+      }
+      return { rect: new DOMRect(cx - w / 2, cy - h / 2, w, h), tilt };
     },
     [size],
   );
   const onLanding = useCallback(() => setLanding(true), []);
+  const onClosing = useCallback(() => setLeaving(true), []);
 
   const onClosed = useCallback(() => {
     setLanding(false);
+    setLeaving(false);
     setPanel(null);
     setHash("");
   }, []);
@@ -119,6 +148,12 @@ export default function Home() {
   }, [panel]);
 
   const places = size ? heroLayout(size.W, size.H) : [];
+  const focusPlace = focus ? places.find((p) => p.id === focus) : undefined;
+  const camera = (
+    focusPlace
+      ? { "--cam-x": `${focusPlace.x}px`, "--cam-y": `${focusPlace.tagY}px`, "--cam-s": isNarrow(size!.W) ? 1.06 : 1.1 }
+      : {}
+  ) as React.CSSProperties;
 
   const pick = (id: HeroId) => {
     returnFocus.current = id;
@@ -127,9 +162,9 @@ export default function Home() {
   };
 
   return (
-    <main className="stage">
+    <main className={`stage ${focus ? "is-focused" : ""}`} style={camera}>
       <ForestBackground onScene={onScene} onLayout={onLayout} />
-      <div className={`stage-ui ${size ? "is-ready" : ""}`} inert={!!panel}>
+      <div ref={worldRef} className={`stage-ui stage-cam ${size ? "is-ready" : ""}`} inert={!!panel}>
         <header className="stage-title">
           <h1 className="forest-title">Nisarg Patel</h1>
           <p className="forest-subtitle">
@@ -146,6 +181,9 @@ export default function Home() {
             <ExtLink href={GITHUB_URL} className="stage-chip">
               GitHub ↗
             </ExtLink>
+            <a href={asset(RESUME_PDF)} download="Nisarg_Patel_Resume.pdf" className="stage-chip">
+              Resume ↓
+            </a>
           </div>
         </header>
         <nav className="stage-trees" aria-label="Sections">
@@ -175,7 +213,7 @@ export default function Home() {
                   ref={(el) => {
                     tags.current[h.id] = el;
                   }}
-                  className={`tree-tag ${isOpen ? "is-open" : ""}`}
+                  className={`tree-tag tree-wood ${isOpen ? "is-open" : ""}`}
                   style={{ "--tone": h.tone, "--tilt": `${p.tilt}deg` } as React.CSSProperties}
                   aria-haspopup="dialog"
                   aria-label={h.label}
@@ -207,6 +245,7 @@ export default function Home() {
             open(next);
           }}
           onLanding={onLanding}
+          onClosing={onClosing}
           onClosed={onClosed}
           onNavigate={(topic) => setHash(`experience-${topic}`)}
         />

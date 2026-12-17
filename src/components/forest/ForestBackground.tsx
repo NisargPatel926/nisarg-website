@@ -1,8 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ForestScene } from "./scene";
+import { ForestScene, TimeOfDay } from "./scene";
 import { ForestAmbience } from "./ambience";
+
+/**
+ * The forest follows the visitor's clock: golden light in the early evening, fireflies after dark.
+ * Add ?time=day, ?time=golden or ?time=night to the address to see one on purpose.
+ */
+export function timeOfDay(now = new Date()): TimeOfDay {
+  const forced = new URLSearchParams(window.location.search).get("time");
+  if (forced === "day" || forced === "golden" || forced === "night") return forced;
+  const h = now.getHours() + now.getMinutes() / 60;
+  if (h >= 20.5 || h < 5) return "night";
+  if (h >= 17) return "golden";
+  return "day";
+}
 
 export default function ForestBackground({
   onScene,
@@ -29,6 +42,7 @@ export default function ForestBackground({
     const id = window.setTimeout(() => {
       scene = new ForestScene(canvas, {
         reducedMotion,
+        timeOfDay: timeOfDay(),
         onReady: () => setReady(true),
         onAudio: (wind, rustle) => ambienceRef.current?.update(wind, rustle),
         onLayout: (W, H) => cbs.current.onLayout?.(W, H),
@@ -36,8 +50,11 @@ export default function ForestBackground({
       scene.start();
       cbs.current.onScene?.(scene);
     }, 30);
+    // keep up with the clock if the page stays open across dusk
+    const clock = window.setInterval(() => scene?.setTimeOfDay(timeOfDay()), 5 * 60 * 1000);
     return () => {
       window.clearTimeout(id);
+      window.clearInterval(clock);
       cbs.current.onScene?.(null);
       scene?.destroy();
       ambienceRef.current?.dispose();
@@ -61,8 +78,8 @@ export default function ForestBackground({
       <canvas
         ref={canvasRef}
         aria-hidden="true"
-        className="fixed inset-0 h-full w-full pointer-events-none"
-        style={{ opacity: ready ? 1 : 0, transition: "opacity 1.8s ease-out" }}
+        className="forest-canvas stage-cam fixed inset-0 h-full w-full pointer-events-none"
+        style={{ opacity: ready ? 1 : 0 }}
       />
       <button
         type="button"

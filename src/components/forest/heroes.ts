@@ -15,14 +15,12 @@ export interface Hero {
   season: HeroSeason;
   /** Accent for the tag and the panel tab. */
   tone: string;
-  /** Shorter tab label for phones. */
-  short?: string;
 }
 
 export const HEROES: Hero[] = [
   { id: "about", label: "About", species: "birch", season: "spring", tone: "#b5dc8c" },
   { id: "experience", label: "Experience", species: "oak", season: "summer", tone: "#ecc770" },
-  { id: "creative", label: "Creative Pursuits", short: "Creative", species: "maple", season: "autumn", tone: "#e89a5e" },
+  { id: "creative", label: "Creative", species: "maple", season: "autumn", tone: "#e89a5e" },
   { id: "contact", label: "Contact", species: "cherry", season: "bloom", tone: "#f0b3c6" },
 ];
 

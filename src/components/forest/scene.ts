@@ -80,6 +80,23 @@ const BARK_OF: Record<Species, RGB> = {
 const HERO_TONE_LIFT: Record<HeroId, number> = { about: 0.1, experience: -0.08, creative: 0.04, contact: 0.06 };
 
 const SEED = 20261216;
+
+/** The light each section tree carries into the forest when it's chosen: spring, summer, autumn, bloom. */
+const SEASON_TINT: Record<HeroId, RGB> = {
+  about: [176, 222, 120],
+  experience: [255, 204, 96],
+  creative: [240, 130, 50],
+  contact: [250, 158, 192],
+};
+const SEASON_MOTE: Record<HeroId, RGB> = {
+  about: [226, 250, 190],
+  experience: [255, 230, 150],
+  creative: [255, 186, 110],
+  contact: [255, 206, 226],
+};
+
+/** Time of day on the visitor's clock: morning light by day, a golden evening, fireflies at night. */
+export type TimeOfDay = "day" | "golden" | "night";
 /** Light comes from the upper left. */
 const LIGHT = -1;
 /** Angle of the sun shafts below the horizontal. */
@@ -194,6 +211,8 @@ interface Faller {
   freq: number;
   /** a leaf from one of the section trees instead of the usual autumn mix */
   pair?: LeafPair;
+  /** when it appeared, so leaves added all at once fade in instead of popping */
+  born?: number;
 }
 
 interface Mote {
@@ -241,6 +260,7 @@ export interface ForestSceneOptions {
   onAudio?: (wind: number, rustle: number) => void;
   /** Called with the size the forest was laid out for, whenever it is (re)built. */
   onLayout?: (W: number, H: number) => void;
+  timeOfDay?: TimeOfDay;
 }
 
 interface Ceiling {
@@ -304,9 +324,24 @@ export class ForestScene {
   private grain!: HTMLCanvasElement;
   private grainPattern: CanvasPattern | null = null;
   private vignette!: HTMLCanvasElement;
+  /** the chosen tree's season, and how far the light has turned toward it (0..1) */
+  private season: HeroId | null = null;
+  private seasonAmt = 0;
+  private tint: RGB = [255, 204, 96];
+  private tintTarget: RGB = [255, 204, 96];
+  private time: TimeOfDay = "day";
+  private golden = 0;
+  private night = 0;
+  private goldenFill: CanvasGradient | null = null;
+  private moteGlows: Partial<Record<HeroId, HTMLCanvasElement>> = {};
+  private warmGlow!: HTMLCanvasElement;
+  private fireGlow!: HTMLCanvasElement;
 
   constructor(private canvas: HTMLCanvasElement, private opts: ForestSceneOptions = {}) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
+    this.time = opts.timeOfDay ?? "day";
+    this.golden = this.time === "golden" ? 1 : 0;
+    this.night = this.time === "night" ? 1 : 0;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -352,6 +387,44 @@ export class ForestScene {
     if (id) this.shake(id, 1);
     if (!this.running && this.built) {
       for (const tr of this.trunks) if (tr.hero) tr.hl = tr.hero === id ? 1 : 0;
+      this.render();
+    }
+  }
+
+  /**
+   * Turns the forest toward a section tree's season (or back to plain morning with null): the light
+   * takes on its color, motes drift in its tint and its own leaves start to fall.
+   */
+  setSeason(id: HeroId | null) {
+    if (id === this.season) return;
+    this.season = id;
+    if (id) this.tintTarget = SEASON_TINT[id];
+    // coming from plain light, start in the new season's color rather than blending from the last one
+    if (id && this.seasonAmt < 0.05) this.tint = [...SEASON_TINT[id]] as RGB;
+    if (!this.built) return;
+    if (!this.running) {
+      this.seasonAmt = id ? 1 : 0;
+      this.tint = [...this.tintTarget] as RGB;
+      this.render();
+      return;
+    }
+    // swap some of the falling leaves for the new season's, fading them in where they are
+    const rng = Math.random;
+    for (let i = 0; i < this.fallers.length; i++) {
+      if (rng() < 0.55) {
+        const f = this.spawnFaller(rng, true);
+        f.born = this.t;
+        this.fallers[i] = f;
+      }
+    }
+  }
+
+  /** Eases the light to another time of day. */
+  setTimeOfDay(time: TimeOfDay) {
+    this.time = time;
+    if (this.built && !this.running) {
+      this.golden = time === "golden" ? 1 : 0;
+      this.night = time === "night" ? 1 : 0;
       this.render();
     }
   }
@@ -542,6 +615,15 @@ export class ForestScene {
     const { W, H, noise } = this;
     this.beamImg = makeBeam(noise, RAY);
     this.glowImg = makeGlow([255, 248, 222]);
+    this.warmGlow = makeGlow([255, 176, 96], 64);
+    this.fireGlow = makeGlow([226, 255, 128]);
+    for (const h of HEROES) this.moteGlows[h.id] = makeGlow(SEASON_MOTE[h.id]);
+    // evening light pours in warm from the upper left and cools toward the forest floor
+    const gf = this.ctx.createLinearGradient(0, 0, W * 0.6, H);
+    gf.addColorStop(0, "rgb(255, 170, 70)");
+    gf.addColorStop(0.55, "rgb(236, 120, 60)");
+    gf.addColorStop(1, "rgb(120, 60, 90)");
+    this.goldenFill = gf;
     this.grain = makeGrain(rng);
     this.grainPattern = this.ctx.createPattern(this.grain, "repeat");
 
@@ -954,9 +1036,18 @@ export class ForestScene {
         this.canopies.push(c);
       }
     }
+    // Thin the leaves around the name in the clearing so it reads against open sky, not foliage.
+    const clear = narrow
+      ? { x: W * 0.5, y: H * 0.34, rx: W * 0.5, ry: H * 0.13 }
+      : { x: W * 0.5, y: H * 0.41, rx: Math.max(W * 0.25, 330), ry: H * 0.18 };
     // assign leaf tones from where they ended up in the light
     for (const c of this.canopies) {
       this.poseCanopy(c, 0, 0);
+      c.leaves = c.leaves.filter((l) => {
+        const s = c.segs[l.seg];
+        const d = Math.hypot((lerp(s.x0, s.x1, l.t) - clear.x) / clear.rx, (lerp(s.y0, s.y1, l.t) - clear.y) / clear.ry);
+        return rng() < smoothstep(0.7, 1.15, d);
+      });
       const levels = c.atlas.length;
       for (const l of c.leaves) {
         const s = c.segs[l.seg];
@@ -1115,7 +1206,17 @@ export class ForestScene {
       z,
       ph: rng() * TAU,
       freq: range(rng, 0.8, 1.8),
+      pair: this.season && rng() < 0.8 ? this.seasonLeaf(rng) : undefined,
     };
+  }
+
+  /** A leaf (or petal) from the chosen tree. */
+  private seasonLeaf(rng: Rng): LeafPair | undefined {
+    const hero = HEROES.find((h) => h.id === this.season);
+    const atlas = hero && this.speciesLeaves[hero.species];
+    if (!atlas?.length) return undefined;
+    const tone = atlas[Math.min(atlas.length - 1, 2 + Math.floor(rng() * (atlas.length - 2)))];
+    return tone[Math.floor(rng() * tone.length)];
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1154,6 +1255,13 @@ export class ForestScene {
 
   private update(dt: number, elapsed = dt) {
     this.t += dt;
+    // the light turns slowly: about a second to change season, a few to change the hour
+    const ks = 1 - Math.exp(-dt * 2.2);
+    const kt = 1 - Math.exp(-dt * 0.8);
+    this.seasonAmt = lerp(this.seasonAmt, this.season ? 1 : 0, ks);
+    for (let i = 0; i < 3; i++) this.tint[i] = lerp(this.tint[i], this.tintTarget[i], ks);
+    this.golden = lerp(this.golden, this.time === "golden" ? 1 : 0, kt);
+    this.night = lerp(this.night, this.time === "night" ? 1 : 0, kt);
     const { t, noise, mouse: m, W, H } = this;
     // cursor velocity from movement since the last frame, so it works at any frame rate
     if (elapsed > 0) {
@@ -1385,13 +1493,13 @@ export class ForestScene {
     ctx.drawImage(this.midBake, -this.farMargin + this.ox(0.2), this.oy(0.2), W + this.farMargin * 2, H);
     this.drawMist(this.mists[1]);
     this.drawLayer(this.layers[0]);
-    this.drawRays(1);
+    this.drawRays(1 - this.night * 0.75);
     this.drawMist(this.mists[2]);
     this.drawLayer(this.layers[1]);
     for (const p of this.backPlants) this.drawPlant(p, 0.75);
     this.drawMist(this.mists[3]);
     this.drawFallers(false);
-    if (!this.lite) this.drawRays(0.55);
+    if (!this.lite) this.drawRays(0.55 * (1 - this.night * 0.75));
     this.drawMotes();
     this.drawCeiling(this.ceilings[0]);
     for (const c of this.canopies) if (c.back) this.drawCanopy(c);
@@ -1413,11 +1521,19 @@ export class ForestScene {
     const lx = W * 0.08 + this.ox(0.5);
     const ly = -H * 0.06 + this.oy(0.5);
     const r = Math.max(W, H) * 0.55;
-    ctx.globalAlpha = 0.5 * breathe;
+    ctx.globalAlpha = 0.5 * breathe * (1 - this.night * 0.8);
     ctx.drawImage(this.glowImg, lx - r, ly - r, r * 2, r * 2);
+    if (this.golden > 0.01) {
+      // a low evening sun: wider, warmer bloom
+      ctx.globalAlpha = 0.55 * this.golden * breathe;
+      const rg = r * 1.35;
+      ctx.drawImage(this.warmGlow, lx - rg, ly + H * 0.12 - rg, rg * 2, rg * 2);
+    }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
     ctx.drawImage(this.vignette, 0, 0, W, H);
+    this.drawGrade();
+    this.drawFireflies();
     this.placeAnchors();
 
     if (!this.lite && this.grainPattern) {
@@ -1566,17 +1682,88 @@ export class ForestScene {
   }
 
   private drawMotes() {
+    // after dark the motes go out (a third of them come back as fireflies, after the grade)
+    const day = 1 - this.night;
+    if (day < 0.02) return;
     const { ctx, dpr, t } = this;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = "lighter";
-    for (const p of this.motes) {
+    const sa = this.seasonAmt;
+    const tinted = this.season ? this.moteGlows[this.season] : undefined;
+    for (let i = 0; i < this.motes.length; i++) {
+      const p = this.motes[i];
       const light = this.beamLight(p.x, p.y);
       const tw = 0.6 + 0.4 * Math.sin(t * (1 + p.z * 2) + p.ph);
-      const a = clamp((0.05 + light * 1.6) * tw, 0, 0.9);
+      const a = clamp((0.05 + light * 1.6) * tw, 0, 0.9) * day;
       if (a < 0.02) continue;
-      ctx.globalAlpha = a;
-      const r = p.r * (1.8 + p.z * 1.6);
+      const r = p.r * (1.8 + p.z * 1.6) * (1 + sa * 0.25);
+      ctx.globalAlpha = a * (tinted ? 1 - sa : 1);
       ctx.drawImage(this.glowImg, p.x - r, p.y - r, r * 2, r * 2);
+      if (tinted && sa > 0.02) {
+        ctx.globalAlpha = a * sa * 1.15;
+        ctx.drawImage(tinted, p.x - r, p.y - r, r * 2, r * 2);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  /** After dark about one mote in three is a firefly, glowing on its own rhythm, mostly low in the trees. */
+  private drawFireflies() {
+    if (this.night < 0.01) return;
+    const { ctx, dpr, t, H } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "lighter";
+    const flies = Math.round(this.motes.length * 0.34);
+    for (let i = 0; i < flies; i++) {
+      const p = this.motes[i];
+      // swells, holds and fades, then rests dark for a while
+      const phase = (t * (0.16 + p.z * 0.14) + p.ph) % 1;
+      const blink = Math.pow(Math.sin(Math.PI * clamp(phase * 2.2, 0, 1)), 2);
+      const low = smoothstep(H * 0.2, H * 0.48, p.y);
+      const a = this.night * low * (0.06 + 0.9 * blink);
+      if (a < 0.02) continue;
+      ctx.globalAlpha = clamp(a, 0, 1);
+      const r = (2.4 + p.z * 3) * (0.75 + 0.45 * blink);
+      ctx.drawImage(this.fireGlow, p.x - r * 2.4, p.y - r * 2.4, r * 4.8, r * 4.8);
+      // a bright core
+      ctx.globalAlpha = clamp(a * 0.9, 0, 1);
+      ctx.drawImage(this.fireGlow, p.x - r * 0.7, p.y - r * 0.7, r * 1.4, r * 1.4);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  /** Color grading over the whole forest: evening warmth, night blue, then the chosen season. */
+  private drawGrade() {
+    const { ctx, W, H, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.golden > 0.01 && this.goldenFill) {
+      ctx.globalCompositeOperation = "soft-light";
+      ctx.globalAlpha = 0.6 * this.golden;
+      ctx.fillStyle = this.goldenFill;
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (this.night > 0.01) {
+      ctx.globalCompositeOperation = "multiply";
+      ctx.globalAlpha = 0.72 * this.night;
+      ctx.fillStyle = "rgb(34, 52, 92)";
+      ctx.fillRect(0, 0, W, H);
+    }
+    if (this.seasonAmt > 0.01) {
+      // the chosen season soaks into the light, then glows faintly through the canopy from above
+      ctx.globalCompositeOperation = "soft-light";
+      ctx.globalAlpha = 0.75 * this.seasonAmt;
+      ctx.fillStyle = rgba(this.tint);
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = "screen";
+      ctx.globalAlpha = 0.22 * this.seasonAmt;
+      const wash = ctx.createLinearGradient(0, 0, 0, H);
+      wash.addColorStop(0, rgba(this.tint, 1));
+      wash.addColorStop(0.6, rgba(this.tint, 0.25));
+      wash.addColorStop(1, rgba(this.tint, 0));
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, W, H);
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
@@ -1643,7 +1830,8 @@ export class ForestScene {
     const { ctx } = this;
     for (const f of this.fallers) {
       if (f.z >= 1 !== near) continue;
-      ctx.globalAlpha = near ? 1 : 0.55 + f.z * 0.4;
+      const fade = f.born === undefined ? 1 : clamp((this.t - f.born) / 1.2, 0, 1);
+      ctx.globalAlpha = (near ? 1 : 0.55 + f.z * 0.4) * fade;
       this.drawLeafSprite(f.pair ?? this.fallLeaves[f.sprite], f.x, f.y, f.rot, f.size, f.flip);
     }
     ctx.globalAlpha = 1;
