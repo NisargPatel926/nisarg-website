@@ -4,6 +4,7 @@
  * To add a video, put an entry in VIDEOS. `url` can be:
  *   - a YouTube link (https://www.youtube.com/watch?v=… or https://youtu.be/…)
  *   - a Vimeo link (https://vimeo.com/…)
+ *   - a Google Drive link (https://drive.google.com/file/d/…/view), shared as "Anyone with the link"
  *   - a video file saved in public/creative/ (e.g. "/creative/my-film.mp4")
  *
  * To add a piece of art, save the image in public/creative/ and put an entry in ART
@@ -20,7 +21,7 @@ export interface CreativeVideo {
   year?: string;
   /** A sentence or two about it. */
   note?: string;
-  /** Optional cover image (YouTube videos get one automatically). */
+  /** Optional cover image (YouTube videos get one automatically; Drive shows its own). */
   poster?: string;
 }
 
@@ -34,6 +35,12 @@ export interface CreativeArt {
   alt?: string;
 }
 
-export const VIDEOS: CreativeVideo[] = [];
+export const VIDEOS: CreativeVideo[] = [
+  {
+    title: "East Asia Vlog",
+    url: "https://drive.google.com/file/d/1y8bpl6BBVWwXGXaAW6FDaEnGX0WCn-Jr/view",
+    note: "My travels in South Korea, Taiwan, and Hong Kong.",
+  },
+];
 
 export const ART: CreativeArt[] = [];

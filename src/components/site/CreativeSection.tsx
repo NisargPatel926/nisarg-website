@@ -6,13 +6,19 @@ import { ART, CreativeArt, CreativeVideo, VIDEOS } from "./creative";
 /** Files in /public live under the site's base path (e.g. /nisarg-website on GitHub Pages). */
 const asset = (src: string) => (src.startsWith("/") ? `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${src}` : src);
 
-type Source = { kind: "youtube"; id: string } | { kind: "vimeo"; id: string } | { kind: "file"; src: string };
+type Source =
+  | { kind: "youtube"; id: string }
+  | { kind: "vimeo"; id: string }
+  | { kind: "drive"; id: string }
+  | { kind: "file"; src: string };
 
 function sourceOf(url: string): Source {
   const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
   if (yt) return { kind: "youtube", id: yt[1] };
   const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (vm) return { kind: "vimeo", id: vm[1] };
+  const gd = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([\w-]{20,})/);
+  if (gd) return { kind: "drive", id: gd[1] };
   return { kind: "file", src: asset(url) };
 }
 
@@ -35,6 +41,9 @@ function VideoCard({ v }: { v: CreativeVideo }) {
       <div className="cr-frame">
         {src.kind === "file" ? (
           <video src={src.src} poster={poster} controls preload="metadata" playsInline />
+        ) : src.kind === "drive" ? (
+          // Drive's player can't autoplay, so it shows from the start: one click to play, not two.
+          <iframe src={`https://drive.google.com/file/d/${src.id}/preview`} title={v.title} allow="autoplay; fullscreen" allowFullScreen loading="lazy" />
         ) : playing ? (
           <iframe
             src={
