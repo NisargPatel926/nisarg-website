@@ -5,7 +5,8 @@ import ExperienceExplorer from "@/components/experience/ExperienceExplorer";
 import MorphIndicator from "@/components/nav/MorphIndicator";
 import SeasonIcon from "@/components/nav/SeasonIcon";
 import { HEROES, HeroId } from "@/components/forest/heroes";
-import { AboutSection, ContactSection, ProjectsSection, ResumeText } from "./content";
+import { AboutSection, ContactSection, ResumeText } from "./content";
+import CreativeSection from "./CreativeSection";
 
 export interface PanelState {
   id: HeroId;
@@ -202,7 +203,16 @@ export default function TreePanel({
                 onClick={() => go(h.id)}
               >
                 <SeasonIcon season={h.season} />
-                {h.label}
+                {h.short ? (
+                  <>
+                    <span className="tab-long">{h.label}</span>
+                    <span className="tab-short" aria-hidden="true">
+                      {h.short}
+                    </span>
+                  </>
+                ) : (
+                  h.label
+                )}
               </button>
             ))}
           </div>
@@ -225,7 +235,7 @@ export default function TreePanel({
                 onNavigate={onNavigate}
               />
             ))}
-          {state.id === "projects" && <ProjectsSection />}
+          {state.id === "creative" && <CreativeSection />}
           {state.id === "contact" && <ContactSection />}
         </div>
       </div>

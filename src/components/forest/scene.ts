@@ -77,7 +77,7 @@ const BARK_OF: Record<Species, RGB> = {
 };
 
 /** Fresh birch leaves catch the light; the old oak stays deep and shady. */
-const HERO_TONE_LIFT: Record<HeroId, number> = { about: 0.1, experience: -0.08, projects: 0.04, contact: 0.06 };
+const HERO_TONE_LIFT: Record<HeroId, number> = { about: 0.1, experience: -0.08, creative: 0.04, contact: 0.06 };
 
 const SEED = 20261216;
 /** Light comes from the upper left. */

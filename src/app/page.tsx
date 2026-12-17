@@ -18,7 +18,7 @@ function panelFromHash(hash: string): PanelState | null {
   if (h === "experience") return { id: "experience" };
   if (h.startsWith("experience-") && EXPERIENCE_TOPICS.includes(h.slice("experience-".length)))
     return { id: "experience", topic: h.slice("experience-".length) };
-  if (h === "projects" || h === "contact") return { id: h };
+  if (h === "creative" || h === "contact") return { id: h };
   return null;
 }
 
@@ -160,7 +160,7 @@ export default function Home() {
                   className={`tree-tag ${isOpen ? "is-open" : ""}`}
                   style={{ "--tone": h.tone, "--tilt": `${p.tilt}deg` } as React.CSSProperties}
                   aria-haspopup="dialog"
-                  aria-label={`${h.label}, on the ${h.kind.toLowerCase()} tree`}
+                  aria-label={h.label}
                   onClick={() => pick(h.id)}
                   onPointerEnter={() => sceneRef.current?.setFocus(h.id)}
                   onPointerLeave={() => sceneRef.current?.setFocus(null)}
@@ -171,9 +171,6 @@ export default function Home() {
                   <span className="tree-tag-label">
                     <SeasonIcon season={h.season} />
                     {h.label}
-                  </span>
-                  <span className="tree-tag-kind" aria-hidden="true">
-                    {h.kind}
                   </span>
                 </button>
               </div>
