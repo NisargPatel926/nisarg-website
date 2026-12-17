@@ -1038,7 +1038,8 @@ export class ForestScene {
     }
     // Thin the leaves around the name in the clearing so it reads against open sky, not foliage.
     const clear = narrow
-      ? { x: W * 0.5, y: H * 0.34, rx: W * 0.5, ry: H * 0.13 }
+      ? // on phones the name sits just above the first row of signs (see .stage-title)
+        { x: W * 0.5, y: H > 520 ? H * 0.6 - 160 : 110, rx: W * 0.5, ry: H * 0.13 }
       : { x: W * 0.5, y: H * 0.41, rx: Math.max(W * 0.25, 330), ry: H * 0.18 };
     // assign leaf tones from where they ended up in the light
     for (const c of this.canopies) {

@@ -559,8 +559,11 @@ body {
 }
 
 @media (max-width: 719px) {
+  /* On phones the name sits just above the first row of signs (centered at 60% of the
+     height, ~19px half-height), so the links always keep a clear gap above the signs. */
   .stage-title {
-    top: 26vh;
+    top: auto;
+    bottom: calc(40% + 19px + 2.75rem);
     width: calc(100vw - 2rem);
   }
   .stage-title .forest-title {
@@ -588,6 +591,14 @@ body {
     display: none;
   }
   }
+
+/* phones held sideways have no room above the signs: keep the name at the top */
+@media (max-width: 719px) and (max-height: 520px) {
+  .stage-title {
+    top: 0.75rem;
+    bottom: auto;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .tree-tag:hover,
@@ -1298,11 +1309,30 @@ body {
   .jr-specimen-label {
     margin-top: 0.15rem;
   }
+  /* the label and Copy share the top line; the address gets a full line of its own */
   .pn-email {
-    grid-template-columns: 1fr;
+    grid-template-areas:
+      "label copy"
+      "addr addr"
+      "status status";
+    gap: 0.6rem 1rem;
+    padding: 0.95rem 1.1rem 0.8rem;
+  }
+  .pn-email-label {
+    grid-area: label;
+  }
+  .pn-email-addr {
+    grid-area: addr;
+    font-size: clamp(1.2rem, 6vw, 1.45rem);
   }
   .pn-email .pn-copy {
-    justify-self: start;
+    grid-area: copy;
+    font-size: 0.82rem;
+    padding: 0.32rem 0.8rem;
+  }
+  .pn-email-status {
+    grid-area: status;
+    margin-top: -0.2rem;
   }
 }
 
