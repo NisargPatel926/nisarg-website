@@ -64,7 +64,7 @@ export const CATEGORIES: Category[] = [
             id: "monitoring",
             label: "Agent monitoring",
             headline:
-              "Led the redesign of agent monitoring in watsonx Orchestrate, delivering LLM-as-a-Judge quality metrics and trace-level drill-down.",
+              "Led the redesign of agent monitoring in watsonx, delivering LLM-as-a-Judge quality metrics and trace-level drill-down.",
             detail: "Built with engineering and design: an LLM judge scores the quality of each agent's answers, and any conversation can be opened down to its individual trace.",
             metrics: [["~20%", "more weekly active usage of the monitoring dashboard"]],
             view: () => <OrchestrateDemo />,

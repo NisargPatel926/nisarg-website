@@ -5,7 +5,7 @@ import { XLink } from "./ui";
 
 /*
  * An interactive recreation of the agent monitoring experience in
- * watsonx Orchestrate. All numbers are sample data from IBM's public demo
+ * watsonx. All numbers are sample data from IBM's public demo
  * environment; nothing here is live.
  */
 
