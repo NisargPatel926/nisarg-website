@@ -43,7 +43,7 @@ export const RESUME_ORGS: ResumeOrg[] = [
         title: "Product Manager, Observability and AI Governance",
         dates: "Jan 2026 – Aug 2026",
         bullets: [
-          "Led the redesign of agent monitoring in watsonx Orchestrate with engineering and design, delivering LLM-as-a-Judge (LLMaaJ) quality metrics and trace-level drill-down, driving a **~20%** increase in weekly active usage of the monitoring dashboard",
+          "Led the redesign of agent monitoring in watsonx with engineering and design, delivering LLM-as-a-Judge (LLMaaJ) quality metrics and trace-level drill-down, driving a **~20%** increase in weekly active usage of the monitoring dashboard",
           "Shipped watsonx.governance connectors to agent and observability platforms (Azure AI Foundry, AWS Bedrock, Langfuse, Arize), ingesting agent metrics as compliance evidence for governance controls and policies; adopted by **12** enterprise accounts governing **200+** agents",
         ],
       },
