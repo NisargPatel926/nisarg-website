@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import ForestBackground from "@/components/forest/ForestBackground";
-import type { ForestScene } from "@/components/forest/scene";
-import { HEROES, HeroId, heroLayout, isNarrow } from "@/components/forest/heroes";
+import IslandCanvas from "@/components/island/IslandCanvas";
+import type { IslandScene } from "@/components/island/scene";
+import { HEROES, HeroId } from "@/components/forest/heroes";
 import { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
 import SeasonIcon from "@/components/nav/SeasonIcon";
 import TreePanel, { PanelState } from "@/components/site/TreePanel";
@@ -31,149 +31,171 @@ function setHash(hash: string) {
   window.history.replaceState(null, "", url);
 }
 
+const indexOf = (id: HeroId) => HEROES.findIndex((h) => h.id === id);
+
 export default function Home() {
-  const [size, setSize] = useState<{ W: number; H: number } | null>(null);
   const [panel, setPanel] = useState<PanelState | null>(null);
   const [closeSignal, setCloseSignal] = useState(0);
-  // the closing glass is landing on its tag: show the tag so the two cross-fade
+  // the season under the cursor or keyboard focus: it lifts and its placard comes up
+  const [hot, setHot] = useState<HeroId | null>(null);
+  // the season the camera is flying to or sitting in
+  const [away, setAway] = useState<HeroId | null>(null);
+  // the closing glass is landing on its placard: show the placard so the two cross-fade
   const [landing, setLanding] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
-  // the panel is on its way back into the tree: the camera and the light head home with it
-  const [leaving, setLeaving] = useState(false);
-  const sceneRef = useRef<ForestScene | null>(null);
-  const worldRef = useRef<HTMLDivElement>(null);
-  const anchors = useRef<Partial<Record<HeroId, HTMLDivElement | null>>>({});
-  const tags = useRef<Partial<Record<HeroId, HTMLButtonElement | null>>>({});
+  const sceneRef = useRef<IslandScene | null>(null);
+  const signs = useRef<(HTMLButtonElement | null)[]>([]);
+  const links = useRef<(HTMLButtonElement | null)[]>([]);
   const returnFocus = useRef<HeroId | null>(null);
+  const awayRef = useRef<HeroId | null>(null);
+  const panelRef = useRef<PanelState | null>(null);
+  panelRef.current = panel;
+  const cool = useRef(0);
 
-  // Lay the tags out for the window until the forest reports the size it was built for.
   useLayoutEffect(() => {
     setReducedMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    setSize((s) => s ?? { W: window.innerWidth, H: window.innerHeight });
   }, []);
 
-  const onLayout = useCallback((W: number, H: number) => setSize({ W, H }), []);
-  // the tree you're reading: the camera leans toward it and the forest takes on its season
-  const focus = panel && !leaving ? panel.id : null;
-  const focusRef = useRef(focus);
-  focusRef.current = focus;
-  const onScene = useCallback((scene: ForestScene | null) => {
-    sceneRef.current = scene;
-    scene?.setSeason(focusRef.current);
+  const goTo = useCallback((id: HeroId | null) => {
+    awayRef.current = id;
+    setAway(id);
   }, []);
-  useEffect(() => {
-    sceneRef.current?.setSeason(focus);
-  }, [focus]);
 
-  // Pin the tags to their trunks once both exist.
+  const warm = useCallback((id: HeroId | null) => {
+    window.clearTimeout(cool.current);
+    if (id) setHot(id);
+    // a moment's grace, so moving from the trees up to their placard doesn't drop it
+    else cool.current = window.setTimeout(() => setHot(null), 140);
+  }, []);
+  const warmIndex = useCallback((i: number) => warm(i < 0 ? null : HEROES[i].id), [warm]);
+
   useEffect(() => {
+    sceneRef.current?.highlight(hot ? indexOf(hot) : -1);
+  }, [hot]);
+
+  /** Keep the placards over their seasons as the island moves. */
+  const onFrame = useCallback(() => {
     const scene = sceneRef.current;
-    if (!scene || !size) return;
-    const map: Partial<Record<HeroId, HTMLElement>> = {};
-    for (const h of HEROES) {
-      const el = anchors.current[h.id];
-      if (el) map[h.id] = el;
-    }
-    scene.setAnchors(map);
-  });
-
-  const open = useCallback((next: PanelState) => {
-    setLanding(false);
-    setLeaving(false);
-    setPanel(next);
-    setHash(hashFor(next));
+    if (!scene) return;
+    signs.current.forEach((el, i) => {
+      if (!el) return;
+      const p = scene.sign(i);
+      const w = el.offsetWidth / 2 + 8;
+      const x = Math.min(window.innerWidth - w, Math.max(w, p.x));
+      el.style.left = `${Math.round(x)}px`;
+      el.style.top = `${Math.round(Math.max(el.offsetHeight + 8, p.y))}px`;
+    });
   }, []);
+
+  const onScene = useCallback((scene: IslandScene | null) => {
+    sceneRef.current = scene;
+    // arriving on a link: start inside that season
+    if (scene && awayRef.current) scene.fly(indexOf(awayRef.current), { instant: true });
+    if (scene && panelRef.current) scene.rest(true);
+  }, []);
+
+  /** Fly in, then let the panel grow out of the placard. */
+  const visit = useCallback(
+    (next: PanelState, instant = false) => {
+      returnFocus.current = next.id;
+      window.clearTimeout(cool.current);
+      setHot(null);
+      setLanding(false);
+      goTo(next.id);
+      const show = () => {
+        if (awayRef.current !== next.id) return;
+        setPanel(next);
+        setHash(hashFor(next));
+        window.setTimeout(() => panelRef.current && sceneRef.current?.rest(true), 1200);
+      };
+      const scene = sceneRef.current;
+      if (scene) scene.fly(indexOf(next.id), { instant, done: show });
+      else show();
+    },
+    [goTo],
+  );
+
+  const goHome = useCallback(() => {
+    goTo(null);
+    sceneRef.current?.fly(-1);
+  }, [goTo]);
 
   // Open what a link points at, on load and whenever the hash changes.
   useEffect(() => {
+    const go = (p: PanelState) => visit(panelFromHash(window.location.hash) ?? p, true);
     const sync = () => {
       const p = panelFromHash(window.location.hash);
-      if (p) returnFocus.current = p.id;
-      if (p) setLanding(false);
-      if (p) setLeaving(false);
-      if (p) setPanel(p);
+      if (p) go(p);
       else setCloseSignal((n) => n + 1);
     };
     const first = panelFromHash(window.location.hash);
-    if (first) {
-      returnFocus.current = first.id;
-      // wait a frame so the tags are on screen to grow from
-      requestAnimationFrame(() => setPanel(first));
-    }
+    if (first) go(first);
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
+  }, [visit]);
+
+  // Escape while still in the air turns the camera around.
+  useEffect(() => {
+    if (!away || panel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") goHome();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [away, panel, goHome]);
+
+  const origin = useCallback((id: HeroId) => {
+    const el = signs.current[indexOf(id)];
+    return el && sceneRef.current ? { rect: el.getBoundingClientRect(), tilt: 0 } : null;
   }, []);
 
-  const origin = useCallback(
-    (id: HeroId) => {
-      const tag = tags.current[id];
-      if (!tag) return null;
-      // the tag's size and place without its tilt, plus the tilt, so the glass can land on it exactly
-      const r = tag.getBoundingClientRect();
-      const w = tag.offsetWidth;
-      const h = tag.offsetHeight;
-      const tilt = size ? (heroLayout(size.W, size.H).find((p) => p.id === id)?.tilt ?? 0) : 0;
-      // where it sits with the camera at rest, wherever the camera is right now
-      let cx = r.left + r.width / 2;
-      let cy = r.top + r.height / 2;
-      const world = worldRef.current;
-      if (world) {
-        const cs = getComputedStyle(world);
-        if (cs.transform && cs.transform !== "none") {
-          const [ox, oy] = cs.transformOrigin.split(" ").map(parseFloat);
-          const p = new DOMMatrix(cs.transform).inverse().transformPoint(new DOMPoint(cx - ox, cy - oy));
-          cx = ox + p.x;
-          cy = oy + p.y;
-        }
-      }
-      return { rect: new DOMRect(cx - w / 2, cy - h / 2, w, h), tilt };
-    },
-    [size],
-  );
   const onLanding = useCallback(() => setLanding(true), []);
-  const onClosing = useCallback(() => setLeaving(true), []);
-
   const onClosed = useCallback(() => {
     setLanding(false);
-    setLeaving(false);
     setPanel(null);
     setHash("");
-  }, []);
+    goHome();
+  }, [goHome]);
 
-  // Back in the forest, keyboard focus returns to the tree you came from.
+  // Back at the whole island, keyboard focus returns to where you left from.
   useEffect(() => {
-    if (panel || !returnFocus.current) return;
-    tags.current[returnFocus.current]?.focus({ preventScroll: true });
+    if (panel || away || !returnFocus.current) return;
+    const i = indexOf(returnFocus.current);
     returnFocus.current = null;
-  }, [panel]);
-
-  const places = size ? heroLayout(size.W, size.H) : [];
-  const focusPlace = focus ? places.find((p) => p.id === focus) : undefined;
-  const camera = (
-    focusPlace
-      ? { "--cam-x": `${focusPlace.x}px`, "--cam-y": `${focusPlace.tagY}px`, "--cam-s": isNarrow(size!.W) ? 1.06 : 1.1 }
-      : {}
-  ) as React.CSSProperties;
-
-  const pick = (id: HeroId) => {
-    returnFocus.current = id;
-    sceneRef.current?.pick(id);
-    open({ id });
-  };
+    const link = links.current[i];
+    (link?.offsetParent ? link : signs.current[i])?.focus({ preventScroll: true });
+    setHot(null);
+  }, [panel, away]);
 
   return (
-    <main className={`stage ${focus ? "is-focused" : ""}`} style={camera}>
-      <ForestBackground onScene={onScene} onLayout={onLayout} />
-      <div ref={worldRef} className={`stage-ui stage-cam ${size ? "is-ready" : ""}`} inert={!!panel}>
+    <main className={`stage ${away ? "is-away" : ""}`}>
+      <div className="stage-ui" inert={!!away}>
         <header className="stage-title">
           <h1 className="forest-title">Nisarg Patel</h1>
-          <p className="forest-subtitle">
-            <span>Optimist · Lifelong Learner ·</span> <span>Always Asking Questions</span>
-          </p>
-          <p className="stage-hint">
-            <span className="stage-hint-mark" aria-hidden="true" />
-            Product manager in AI. Pick a tree to look around.
-          </p>
+          <p className="stage-role">Product manager in AI</p>
+          <p className="stage-line">Optimist, lifelong learner, always asking questions.</p>
+          <nav className="stage-nav" aria-label="Sections">
+            {HEROES.map((h, i) => (
+              <button
+                key={h.id}
+                type="button"
+                ref={(el) => {
+                  links.current[i] = el;
+                }}
+                className={`stage-nav-link ${hot === h.id ? "is-hot" : ""}`}
+                style={{ "--tone": h.tone } as React.CSSProperties}
+                aria-haspopup="dialog"
+                onClick={() => visit({ id: h.id })}
+                onPointerEnter={() => warm(h.id)}
+                onPointerLeave={() => warm(null)}
+                onFocus={(e) => e.currentTarget.matches(":focus-visible") && warm(h.id)}
+                onBlur={() => warm(null)}
+              >
+                <SeasonIcon season={h.season} />
+                {h.label}
+              </button>
+            ))}
+          </nav>
           <div className="stage-links">
             <ExtLink href={LINKEDIN_URL} className="stage-chip">
               LinkedIn ↗
@@ -186,54 +208,39 @@ export default function Home() {
             </a>
           </div>
         </header>
-        <nav className="stage-trees" aria-label="Sections">
-          {places.map((p, i) => {
-            const h = HEROES[i];
-            const isOpen = panel?.id === h.id && !landing;
-            return (
-              <div
-                key={h.id}
-                className="tree-anchor"
-                ref={(el) => {
-                  anchors.current[h.id] = el;
-                }}
-                style={{ left: p.x, top: p.tagY }}
-              >
-                {/* the whole trunk is clickable, not just the tag */}
-                <div
-                  className="tree-hit"
-                  aria-hidden="true"
-                  style={{ width: p.w * 1.4, top: -size!.H * 0.22, height: size!.H * 0.22 + (size!.H - p.tagY) }}
-                  onClick={() => pick(h.id)}
-                  onPointerEnter={() => sceneRef.current?.setFocus(h.id)}
-                  onPointerLeave={() => sceneRef.current?.setFocus(null)}
-                />
-                <button
-                  type="button"
-                  ref={(el) => {
-                    tags.current[h.id] = el;
-                  }}
-                  className={`tree-tag tree-wood ${isOpen ? "is-open" : ""}`}
-                  style={{ "--tone": h.tone, "--tilt": `${p.tilt}deg` } as React.CSSProperties}
-                  aria-haspopup="dialog"
-                  aria-label={h.label}
-                  onClick={() => pick(h.id)}
-                  onPointerEnter={() => sceneRef.current?.setFocus(h.id)}
-                  onPointerLeave={() => sceneRef.current?.setFocus(null)}
-                  onFocus={() => sceneRef.current?.setFocus(h.id)}
-                  onBlur={() => sceneRef.current?.setFocus(null)}
-                >
-                  <span className="tree-nail" aria-hidden="true" />
-                  <span className="tree-tag-label">
-                    <SeasonIcon season={h.season} />
-                    {h.label}
-                  </span>
-                </button>
-              </div>
-            );
-          })}
-        </nav>
       </div>
+      {/* the placards: up on hover with a mouse, always up on touch screens, where they are the menu */}
+      <div className="signs" inert={!!away}>
+        {HEROES.map((h, i) => (
+          <button
+            key={h.id}
+            type="button"
+            ref={(el) => {
+              signs.current[i] = el;
+            }}
+            className={`sign ${hot === h.id ? "is-up" : ""} ${away === h.id ? "is-here" : ""} ${panel && !landing ? "is-open" : ""}`}
+            style={{ "--tone": h.tone } as React.CSSProperties}
+            aria-haspopup="dialog"
+            onClick={() => visit({ id: h.id })}
+            onPointerEnter={() => warm(h.id)}
+            onPointerLeave={() => warm(null)}
+          >
+            <span className="sign-board">
+              <SeasonIcon season={h.season} />
+              {h.label}
+            </span>
+          </button>
+        ))}
+      </div>
+      {/* drawn behind everything, but last in the tab order: its only control is the sound */}
+      <IslandCanvas
+        onScene={onScene}
+        onFrame={onFrame}
+        onHover={warmIndex}
+        onPick={(i) => visit({ id: HEROES[i].id })}
+        active={!away}
+        pointing={!!hot}
+      />
       {panel && (
         <TreePanel
           state={panel}
@@ -241,11 +248,11 @@ export default function Home() {
           origin={origin}
           reducedMotion={reducedMotion}
           onChange={(next) => {
-            returnFocus.current = next.id;
-            open(next);
+            if (next.id !== away) visit(next, false);
+            setPanel(next);
+            setHash(hashFor(next));
           }}
           onLanding={onLanding}
-          onClosing={onClosing}
           onClosed={onClosed}
           onNavigate={(topic) => setHash(`experience-${topic}`)}
         />

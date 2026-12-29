@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Cormorant_Garamond, Geist, Geist_Mono } from "next/font/google";
+import { Cormorant_Garamond, Geist, Geist_Mono, Pixelify_Sans } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -18,13 +18,20 @@ const serif = Cormorant_Garamond({
   weight: ["400", "500", "600"],
 });
 
+// only for the wooden placards on the island
+const pixel = Pixelify_Sans({
+  variable: "--font-pixel",
+  subsets: ["latin"],
+  weight: ["500"],
+});
+
 export const metadata: Metadata = {
   title: "Nisarg Patel",
-  description: "Optimist · Lifelong Learner · Always Asking Questions",
+  description: "Product manager in AI. Optimist, lifelong learner, always asking questions.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#10261f",
+  themeColor: "#939fce",
 };
 
 export default function RootLayout({
@@ -35,7 +42,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} ${serif.variable} ${pixel.variable} antialiased`}
       >
         {children}
       </body>
