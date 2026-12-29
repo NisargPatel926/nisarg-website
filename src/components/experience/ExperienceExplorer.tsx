@@ -5,7 +5,7 @@ import GatewayDemo from "./GatewayDemo";
 import ModelLaunches from "./ModelLaunches";
 import OrchestrateDemo from "./OrchestrateDemo";
 import { BobPackages, CustomRuntimes, GovernanceHub, PricingGTM, SeaStraws, StrategyOps, WeaveGrid } from "./Visuals";
-import { Figures, Specimen } from "../site/journal";
+import { Figures, Stat } from "../site/journal";
 import MorphIndicator from "../nav/MorphIndicator";
 
 interface Project {
@@ -309,17 +309,15 @@ export default function ExperienceExplorer({
             )}
           </div>
           {project.metrics && (
-            <div className="xp-entry-specimens">
-              {project.metrics.map(([v, l], i) => (
-                <Specimen key={l} no={i + 1} value={v} label={l} />
+            <div className="xp-entry-stats">
+              {project.metrics.map(([v, l]) => (
+                <Stat key={l} value={v} label={l} />
               ))}
             </div>
           )}
         </article>
         <figure key={project.id} className="xp-view xp-plate">
-          <figcaption className="xp-plate-cap">
-            <span className="xp-plate-no">Plate</span> A sketch of the work. Try it out.
-          </figcaption>
+          <figcaption className="xp-plate-cap">A sketch of the work. Try it out.</figcaption>
           {project.view()}
         </figure>
       </div>

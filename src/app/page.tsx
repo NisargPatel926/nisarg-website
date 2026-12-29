@@ -23,7 +23,11 @@ function panelFromHash(hash: string): PanelState | null {
   return null;
 }
 
-const hashFor = (p: PanelState | null) => (!p ? "" : p.id === "experience" && p.text ? "resume" : p.id);
+const hashFor = (p: PanelState | null) => {
+  if (!p) return "";
+  if (p.id !== "experience") return p.id;
+  return p.text ? "resume" : p.topic ? `experience-${p.topic}` : "experience";
+};
 
 /** Keeps the address bar pointing at what's on screen, without adding history entries. */
 function setHash(hash: string) {
@@ -40,7 +44,7 @@ export default function Home() {
   const [hot, setHot] = useState<HeroId | null>(null);
   // the season the camera is flying to or sitting in
   const [away, setAway] = useState<HeroId | null>(null);
-  // the closing glass is landing on its placard: show the placard so the two cross-fade
+  // the closing panel is landing on its placard: show the placard so the two cross-fade
   const [landing, setLanding] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const sceneRef = useRef<IslandScene | null>(null);

@@ -5,27 +5,27 @@ export const asset = (src: string) => (src.startsWith("/") ? `${process.env.NEXT
 
 export const RESUME_PDF = "/Nisarg_Patel_Resume.pdf";
 
-/** A hairline with a sprig at its center, like the rules between entries in a field journal. */
+/** A stitched row of pixels between parts of a page. */
 export function Rule({ className = "" }: { className?: string }) {
+  return <div className={`jr-rule ${className}`} aria-hidden="true" />;
+}
+
+/** A result, large and plain, with what it measures. */
+export function Stat({ value, label }: { value: string; label: string }) {
   return (
-    <div className={`jr-rule ${className}`} aria-hidden="true">
-      <svg viewBox="0 0 64 16" width="64" height="16" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round">
-        <path d="M6 8h52" />
-        <path d="M32 8c-3-4-8-5-12-4 3 3 7 4 12 4zM32 8c3-4 8-5 12-4-3 3-7 4-12 4z" fill="currentColor" fillOpacity="0.35" />
-        <path d="M24 8c-2 2.5-5.5 3-8 2.5 2-2 5-2.6 8-2.5zM40 8c2 2.5 5.5 3 8 2.5-2-2-5-2.6-8-2.5z" fill="currentColor" fillOpacity="0.25" />
-      </svg>
-    </div>
+    <figure className="jr-stat">
+      <span className="jr-stat-value">{value}</span>
+      <figcaption className="jr-stat-label">{label}</figcaption>
+    </figure>
   );
 }
 
-/** A number pinned up like a specimen label: catalogue number, the figure, and what it measures. */
-export function Specimen({ no, value, label }: { no: number; value: string; label: string }) {
+/** Small pixel drawings: one character per pixel, with a colour for each character. */
+export function PixelArt({ rows, colors, className = "" }: { rows: string[]; colors: Record<string, string>; className?: string }) {
   return (
-    <figure className="jr-specimen">
-      <span className="jr-specimen-no">No. {String(no).padStart(2, "0")}</span>
-      <span className="jr-specimen-value">{value}</span>
-      <figcaption className="jr-specimen-label">{label}</figcaption>
-    </figure>
+    <svg viewBox={`0 0 ${rows[0].length} ${rows.length}`} shapeRendering="crispEdges" className={className} aria-hidden="true">
+      {rows.flatMap((row, y) => [...row.matchAll(/([^.])\1*/g)].map((m) => <rect key={`${m.index}-${y}`} x={m.index} y={y} width={m[0].length} height={1} fill={colors[m[1]]} />))}
+    </svg>
   );
 }
 
