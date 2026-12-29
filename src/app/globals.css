@@ -14,8 +14,7 @@
 
 html,
 body {
-  background: radial-gradient(120% 90% at 10% 0%, #5f9484 0%, #1e443a 45%, #0b1d18 100%) fixed;
-  background-color: var(--background);
+  background: linear-gradient(180deg, #939fce 0%, #cdbfd2 34%, #f7dcbf 62%, #f0cfc6 100%) fixed;
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
@@ -308,311 +307,357 @@ body {
 }
 
 /* ==========================================================================
-   The forest stage: name in the clearing, a glass tag nailed to each section tree
+   The floating island: the name on the left, the island in the clouds on the right
    ========================================================================== */
+:root {
+  --ink: #2a1f3d;
+  --ink-soft: rgba(42, 31, 61, 0.8);
+  --veil: 253, 240, 224;
+}
+:root[data-time="night"] {
+  --ink: #f4f0ff;
+  --ink-soft: rgba(233, 230, 252, 0.86);
+  --veil: 20, 24, 58;
+}
 .stage {
   position: relative;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  isolation: isolate;
+}
+.island,
+.island-still {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.island {
+  opacity: 0;
+  transition: opacity 0.7s ease-out;
+  touch-action: none;
+  cursor: grab;
+}
+.island.is-ready {
+  opacity: 1;
+}
+.island.is-pointing {
+  cursor: pointer;
+}
+.island.is-dragging {
+  cursor: grabbing;
+}
+.stage.is-away .island {
+  cursor: default;
+}
+.island-still {
+  object-fit: cover;
+  object-position: 72% 50%;
+  pointer-events: none;
 }
 .stage-ui {
   position: fixed;
   inset: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease-out 0.45s, translate 0.7s cubic-bezier(0.2, 0.8, 0.22, 1) 0.45s;
+}
+.stage.is-away .stage-ui {
   opacity: 0;
-  transition:
-    opacity 1.2s ease-out 0.3s,
-    transform 0.76s cubic-bezier(0.2, 0.8, 0.22, 1),
-    transform-origin 0.76s cubic-bezier(0.2, 0.8, 0.22, 1);
-}
-/* The camera: picking a tree leans the whole forest (and its signs) in toward it. Coming back,
-   it eases out in step with the panel shrinking home. */
-.stage-cam {
-  transform-origin: var(--cam-x, 50%) var(--cam-y, 50%);
-  transform: scale(var(--cam-s, 1));
-}
-.forest-canvas {
-  transition:
-    opacity 1.8s ease-out,
-    transform 0.76s cubic-bezier(0.2, 0.8, 0.22, 1),
-    transform-origin 0.76s cubic-bezier(0.2, 0.8, 0.22, 1);
-}
-.stage.is-focused .forest-canvas,
-.stage.is-focused .stage-ui {
-  transition-duration: 1.8s, 1.5s, 1.5s;
-  transition-timing-function: ease-out, cubic-bezier(0.33, 0.7, 0.2, 1), cubic-bezier(0.33, 0.7, 0.2, 1);
-}
-.stage.is-focused .stage-ui {
-  transition-delay: 0.3s, 0s, 0s;
-}
-@media (prefers-reduced-motion: reduce) {
-  .stage-cam {
-    transform: none;
-  }
-}
-.stage-ui.is-ready {
-  opacity: 1;
+  translate: -2rem 0;
+  transition-delay: 0s;
+  transition-duration: 0.3s, 0.5s;
 }
 .stage-title {
-  position: fixed;
-  z-index: 10;
-  left: 50%;
-  top: 31vh;
-  width: max(22rem, min(38rem, 40vw));
-  transform: translateX(-50%);
-  text-align: center;
-  pointer-events: none;
+  position: absolute;
+  left: clamp(1.5rem, 5.5vw, 6rem);
+  top: 50%;
+  translate: 0 -54%;
+  width: min(25rem, 33vw);
 }
-/* a soft shade behind the words so they read against the bright sky in the clearing */
+/* a soft patch of light behind the words, so they read over any cloud */
 .stage-title::before {
   content: "";
   position: absolute;
-  inset: -2.5rem -3rem;
+  inset: -5rem -6rem -5rem -9rem;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(6, 22, 17, 0.5), rgba(6, 22, 17, 0.24) 60%, transparent);
-  filter: blur(8px);
+  background: radial-gradient(closest-side, rgba(var(--veil), 0.6), rgba(var(--veil), 0.36) 55%, rgba(var(--veil), 0));
 }
 .stage-title .forest-title {
-  font-size: clamp(2.6rem, 5.4vw, 5rem);
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55), 0 0 40px rgba(0, 0, 0, 0.25);
+  font-size: clamp(3rem, 5.6vw, 5.4rem);
+  line-height: 0.94;
+  color: var(--ink);
+  text-shadow: none;
 }
-.stage-title .forest-subtitle span {
-  white-space: nowrap;
+.stage-role {
+  margin-top: 1.3rem;
+  font-size: clamp(1.05rem, 1.35vw, 1.25rem);
+  font-weight: 600;
+  color: var(--ink);
 }
-/* the tagline: larger, and lifted off the foliage by a soft dark halo */
-.stage-title .forest-subtitle {
-  font-size: clamp(0.82rem, 1.05vw, 1rem);
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  color: #f7dfa2;
-  margin: 1rem 0 1.15rem;
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.85),
-    0 0 12px rgba(4, 14, 10, 0.75),
-    0 0 26px rgba(4, 14, 10, 0.55);
-}
-.stage-hint {
-  font-size: 1rem;
+.stage-line {
+  margin-top: 0.3rem;
+  max-width: 22rem;
+  font-size: clamp(0.95rem, 1.1vw, 1.05rem);
   line-height: 1.5;
-  color: rgba(244, 240, 226, 0.95);
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.8),
-    0 0 14px rgba(4, 14, 10, 0.7);
+  color: var(--ink-soft);
+  text-wrap: balance;
 }
-.stage-hint-mark {
-  display: inline-block;
-  vertical-align: 0.1em;
-  margin-right: 0.55rem;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #e8c77a;
-  box-shadow: 0 0 0 0 rgba(232, 199, 122, 0.6);
-  animation: hint-pulse 2.6s ease-out infinite;
+.stage-title a,
+.stage-title button {
+  pointer-events: auto;
 }
-@keyframes hint-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(232, 199, 122, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 9px rgba(232, 199, 122, 0); }
+.stage-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  margin: 1.7rem 0 1.6rem -0.7rem;
+}
+.stage-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.34rem 0.8rem 0.38rem 0.7rem;
+  border-radius: 6px;
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background 0.18s, translate 0.25s cubic-bezier(0.2, 0.8, 0.22, 1);
+}
+.stage-nav-link .season-icon {
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink));
+  width: 17px;
+  height: 17px;
+}
+.stage-nav-link:hover,
+.stage-nav-link.is-hot {
+  background: color-mix(in srgb, var(--tone) 70%, transparent);
+  color: #2a1f3d;
+  translate: 4px 0;
+}
+.stage-nav-link:focus-visible,
+.stage-chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 .stage-links {
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 1rem;
-}
-/* only the chips take clicks, so the row never covers a sign beside it */
-.stage-links > * {
-  pointer-events: auto;
 }
 .stage-chip {
-  font-size: 0.8rem;
-  padding: 0.35rem 0.85rem;
+  font-size: 0.85rem;
+  padding: 0.38rem 0.9rem;
   border-radius: 999px;
-  color: #f1ecdb;
-  background: rgba(8, 24, 19, 0.42);
-  border: 1px solid rgba(214, 236, 200, 0.2);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  transition: background 0.2s, border-color 0.2s, color 0.2s;
+  white-space: nowrap;
+  color: #fdf5ea;
+  background: rgba(42, 31, 61, 0.86);
+  transition: background 0.2s;
 }
 .stage-chip:hover {
-  color: #fffbea;
-  background: rgba(8, 24, 19, 0.62);
-  border-color: rgba(232, 199, 122, 0.55);
-}
-.stage-chip:focus-visible {
-  outline: 2px solid rgba(232, 199, 122, 0.75);
-  outline-offset: 2px;
+  background: #4a3768;
 }
 
-/* Each anchor sits on a trunk; the forest nudges it (via `translate`) as the tree sways. */
-.tree-anchor {
+/* wooden placards that stand up over a season */
+.signs {
   position: fixed;
+  inset: 0;
   z-index: 5;
-  width: 0;
-  height: 0;
+  pointer-events: none;
 }
-.tree-hit {
-  position: absolute;
-  left: 0;
-  transform: translateX(-50%);
-  cursor: pointer;
-}
-/* A plank of weathered wood with carved, sun-bleached letters. The ghost that grows into the
-   panel wears the same wood, so the sign and the journal hand over without a seam. */
-.tree-wood {
+.tree-wood,
+.sign-board {
   background:
-    radial-gradient(ellipse 16% 30% at 78% 46%, rgba(38, 22, 9, 0.45), rgba(38, 22, 9, 0) 70%),
-    radial-gradient(ellipse 9% 16% at 78% 46%, rgba(255, 214, 150, 0.12), rgba(255, 214, 150, 0) 80%),
-    repeating-linear-gradient(
-      179deg,
-      rgba(255, 222, 165, 0.06) 0 1px,
-      rgba(0, 0, 0, 0) 1px 4px,
-      rgba(30, 16, 6, 0.12) 4px 5px,
-      rgba(0, 0, 0, 0) 5px 9px
-    ),
-    linear-gradient(90deg, rgba(20, 10, 3, 0.35), rgba(20, 10, 3, 0) 14%, rgba(20, 10, 3, 0) 86%, rgba(20, 10, 3, 0.35)),
-    linear-gradient(180deg, #8b6440 0%, #73502f 52%, #5c3e23 100%);
-  border: 1px solid rgba(28, 16, 6, 0.85);
+    linear-gradient(180deg, #dda863 0 3px, transparent 3px calc(100% - 3px), #57302c calc(100% - 3px)),
+    repeating-linear-gradient(180deg, transparent 0 11px, rgba(58, 32, 39, 0.35) 11px 13px),
+    #9f6238;
+  border: 0;
   box-shadow:
-    inset 0 1px 0 rgba(255, 224, 170, 0.28),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
-    0 12px 20px -9px rgba(0, 0, 0, 0.8),
-    0 2px 3px rgba(0, 0, 0, 0.45);
+    0 -3px 0 #3a2027,
+    0 3px 0 #3a2027,
+    -3px 0 0 #3a2027,
+    3px 0 0 #3a2027;
 }
-.tree-tag {
+.sign {
   --tone: #e8c77a;
-  --tilt: 0deg;
   position: absolute;
-  left: 0;
+  left: -20rem;
   top: 0;
-  translate: -50% -50%;
-  rotate: var(--tilt);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0.5rem 1.6rem 0.55rem;
-  min-width: 7.2rem;
-  border-radius: 5px 7px 6px 8px / 8px 6px 7px 5px;
-  color: #f3e3bd;
+  translate: -50% -100%;
+  padding: 3px 3px 15px;
   cursor: pointer;
-  transition: filter 0.25s, box-shadow 0.25s, opacity 0.25s, transform 0.3s cubic-bezier(0.3, 1.4, 0.5, 1);
+  opacity: 0;
+  visibility: hidden;
+  scale: 0.7;
+  transform-origin: 50% 100%;
+  transition: opacity 0.14s, scale 0.26s cubic-bezier(0.3, 1.6, 0.5, 1), visibility 0s 0.16s;
 }
-.tree-tag:hover,
-.tree-tag:focus-visible {
-  filter: brightness(1.12) saturate(1.05);
-  transform: translateY(-2px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 224, 170, 0.32),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
-    0 16px 26px -10px rgba(0, 0, 0, 0.85),
-    0 0 26px -2px color-mix(in srgb, var(--tone) 55%, transparent);
-  outline: none;
+.sign::after {
+  /* the post it stands on */
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 6px;
+  height: 12px;
+  margin-left: -3px;
+  background: linear-gradient(90deg, #7a4630 50%, #57302c 50%);
+  box-shadow: -3px 0 0 #3a2027, 3px 0 0 #3a2027;
 }
-.tree-tag:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--tone) 80%, white);
-  outline-offset: 4px;
+.sign.is-up,
+.sign.is-here {
+  opacity: 1;
+  visibility: visible;
+  scale: 1;
+  pointer-events: auto;
+  transition-delay: 0s;
 }
-.tree-tag.is-open {
+.sign.is-open {
   opacity: 0;
   pointer-events: none;
 }
-/* two brass nails hold the plank to the trunk */
-.tree-nail::before,
-.tree-nail::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff0c2 0%, #d3a650 40%, #6a4818 85%);
-  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.3);
-}
-.tree-nail::before {
-  left: 0.5rem;
-}
-.tree-nail::after {
-  right: 0.5rem;
-}
-.tree-tag-label {
-  display: inline-flex;
+.sign-board {
+  display: flex;
   align-items: center;
-  gap: 0.4rem;
-  font-family: var(--font-serif), Georgia, serif;
+  gap: 0.45rem;
+  padding: 0.42rem 0.95rem 0.5rem;
+  font-family: var(--font-pixel), var(--font-geist-sans), sans-serif;
   font-size: 1.3rem;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1.1;
-  letter-spacing: 0.02em;
   white-space: nowrap;
-  /* carved: a dark lip above each letter and a lit edge below */
-  text-shadow:
-    0 -1px 0 rgba(22, 11, 3, 0.85),
-    0 1px 0 rgba(255, 226, 172, 0.22);
+  color: #fff3d4;
+  text-shadow: 0 2px 0 #3a2027, 2px 0 0 #3a2027, -2px 0 0 #3a2027, 0 -2px 0 #3a2027;
 }
-.tree-tag-label .season-icon {
-  width: 15px;
-  height: 15px;
-  color: color-mix(in srgb, var(--tone) 75%, #f3e3bd);
-  filter: drop-shadow(0 -1px 0 rgba(22, 11, 3, 0.8));
+.sign-board .season-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--tone);
+  stroke-width: 2;
+  filter: drop-shadow(0 1px 0 #3a2027);
+}
+.sign:hover .sign-board {
+  background-color: #b5743f;
+}
+.sign:focus-visible {
+  outline: 3px solid #fff3d4;
+  outline-offset: 2px;
+}
+.forest-sound {
+  color: #fdf5ea;
+  background: rgba(42, 31, 61, 0.72);
+  border-color: transparent;
 }
 
-@media (max-width: 719px) {
-  /* On phones the name sits just above the first row of signs (centered at 60% of the
-     height, ~19px half-height), so the links always keep a clear gap above the signs. */
+/* touch screens have no hover: the placards stay up */
+@media (hover: none), (max-width: 719px), (max-height: 520px) {
+  .stage:not(.is-away) .sign {
+    opacity: 1;
+    visibility: visible;
+    scale: 1;
+    pointer-events: auto;
+    transition-delay: 0.6s;
+  }
+}
+@media (max-width: 719px), (max-aspect-ratio: 1/1) {
   .stage-title {
-    top: auto;
-    bottom: calc(40% + 19px + 2.75rem);
-    width: calc(100vw - 2rem);
+    left: 1rem;
+    right: 1rem;
+    top: clamp(1.25rem, 6vh, 4rem);
+    translate: none;
+    width: auto;
+    text-align: center;
+  }
+  .stage-title::before {
+    inset: -4rem -4rem -2.5rem;
   }
   .stage-title .forest-title {
-    font-size: clamp(2.5rem, 12vw, 3.4rem);
+    font-size: clamp(2.9rem, 13.5vw, 5rem);
   }
-  .stage-hint {
-    font-size: 0.88rem;
+  .stage-role {
+    margin-top: 0.8rem;
   }
-  .tree-tag {
-    min-width: 0;
-    padding: 0.4rem 1.05rem 0.45rem;
+  .stage-line {
+    margin-inline: auto;
   }
-  .tree-nail::before {
-    left: 0.32rem;
-  }
-  .tree-nail::after {
-    right: 0.32rem;
-  }
-  .tree-tag-label {
-    font-size: 1.02rem;
-    gap: 0.25rem;
+  .stage-links {
     justify-content: center;
+    margin-top: 1.1rem;
   }
-  .tree-tag-label .season-icon {
+  .stage-nav {
     display: none;
   }
+  .sign-board {
+    font-size: 1.08rem;
+    padding: 0.36rem 0.65rem 0.42rem;
   }
-
-/* phones held sideways have no room above the signs: keep the name at the top */
-@media (max-width: 719px) and (max-height: 520px) {
+}
+/* tall windows with a mouse keep the written menu, in a row */
+@media (min-width: 720px) and (max-aspect-ratio: 1/1) {
+  .stage-nav {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    margin: 1.2rem 0 0;
+  }
+}
+/* phones held sideways: tighten everything so the name and links fit */
+@media (max-height: 520px) and (min-aspect-ratio: 1/1) {
   .stage-title {
-    top: 0.75rem;
-    bottom: auto;
+    top: 46%;
+    left: 1.5rem;
+    right: auto;
+    width: 17.5rem;
+    translate: 0 -50%;
+    text-align: left;
+  }
+  .stage-title .forest-title {
+    font-size: 2.4rem;
+  }
+  .stage-role {
+    margin-top: 0.6rem;
+  }
+  .stage-line {
+    font-size: 0.85rem;
+  }
+  .stage-nav {
+    display: none;
+  }
+  .stage-links {
+    justify-content: flex-start;
+    margin-top: 0.8rem;
+  }
+  .sign-board {
+    font-size: 0.95rem;
+    padding: 0.24rem 0.55rem 0.3rem;
+  }
+  .stage-chip {
+    font-size: 0.78rem;
+    padding: 0.3rem 0.7rem;
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .tree-tag:hover,
-  .tree-tag:focus-visible {
-    transform: none;
+  .stage-ui,
+  .sign,
+  .stage-nav-link,
+  .island {
+    transition: none;
   }
-  .stage-hint-mark {
-    animation: none;
+}
+/* room to spare: the shorter panels move right and leave the landmark in view */
+@media (min-width: 1180px) and (min-aspect-ratio: 1/1) {
+  .pn-layer:not(:has(.pn-dialog.is-wide)) {
+    justify-content: flex-end;
+    padding-right: 5vw;
   }
 }
 
-/* ==========================================================================
-   The glass panel that grows out of a tree's tag
-   ========================================================================== */
 /* The panel hangs from a fixed top edge, so switching sections only grows or shrinks it downward
    and sideways; the tabs never jump. */
 .pn-layer {
@@ -631,8 +676,8 @@ body {
 .pn-scrim {
   position: absolute;
   inset: 0;
-  /* dim enough to read the journal, light enough at the edges to see the season come in */
-  background: radial-gradient(ellipse at 50% 45%, rgba(4, 14, 10, 0.34), rgba(4, 14, 10, 0.42) 70%, rgba(4, 14, 10, 0.5));
+  /* just enough to settle the scene behind the journal */
+  background: rgba(24, 16, 38, 0.24);
 }
 .pn-ghost {
   position: fixed;
