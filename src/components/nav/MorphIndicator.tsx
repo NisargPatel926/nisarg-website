@@ -13,7 +13,7 @@ interface Box {
 
 /**
  * A highlight that travels between the items of a nav. While it moves it stretches toward its target
- * (leading edge first) and curls into a leaf; when it lands it settles back into a pill and, with
+ * (leading edge first); when it lands it settles back into shape and, with
  * `nail`, gets nailed in place with a small swing.
  *
  * Items mark themselves with `data-morph-key`; the container must be `position: relative`.

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Figures, RESUME_PDF, Rule, Specimen, asset } from "./journal";
+import { Figures, PixelArt, RESUME_PDF, Rule, Stat, asset } from "./journal";
 
 export const GITHUB_URL = "https://github.com/NisargPatel926";
 export const LINKEDIN_URL = "https://www.linkedin.com/in/nisarg-rajesh-patel/";
@@ -191,12 +191,12 @@ export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "creative
         <Figures text={SUMMARY} />
       </p>
       <div className="pn-impact">
-        {IMPACT.map(([v, l], i) => (
-          <Specimen key={l} no={i + 1} value={v} label={l} />
+        {IMPACT.map(([v, l]) => (
+          <Stat key={l} value={v} label={l} />
         ))}
       </div>
-      <Rule />
-      <div className="pn-cols">
+      {/* the book from the bench, open */}
+      <div className="pn-book">
         <section>
           <h3 className="pn-h3">Education</h3>
           <Education />
@@ -206,7 +206,6 @@ export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "creative
           <Skills />
         </section>
       </div>
-      <Rule />
       <p className="pn-note">{PERSONAL}</p>
       <div className="pn-actions">
         <button type="button" className="pn-btn is-primary" onClick={() => onOpen("experience")}>
@@ -224,7 +223,29 @@ export function AboutSection({ onOpen }: { onOpen: (id: "experience" | "creative
   );
 }
 
-/** The address itself, ready to copy: no mail app needed. */
+/** The island under falling snow, as a postage stamp. */
+const STAMP = [
+  "w.ww.ww.ww.ww.w",
+  "wwwwwwwwwwwwwww",
+  ".wbbbbbbbbbbbw.",
+  "wwbbsbbbbbbsbww",
+  "wwbbbbbsbbbbbww",
+  ".wbbbbsssbbbbw.",
+  "wwbsbssgssbbbww",
+  "wwbbssggsssbsww",
+  ".wbssgggggssbw.",
+  "wwbppppppppprww",
+  "wwbbpppppppbbww",
+  ".wbsbbpppbbbsw.",
+  "wwbbbbbpbbsbbww",
+  "wwbbbsbbbbbbbww",
+  ".wbbbbbbbbbbbw.",
+  "wwwwwwwwwwwwwww",
+  "w.ww.ww.ww.ww.w",
+];
+const STAMP_COLORS = { w: "#ecd6ae", b: "#5b86c4", s: "#f4f9ff", g: "#93abd2", p: "#6b4a55", r: "#6b4a55" };
+
+/** A letter with the address already on it, ready to copy: no mail app needed. */
 function EmailCard() {
   const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
   const addrRef = useRef<HTMLAnchorElement>(null);
@@ -250,9 +271,10 @@ function EmailCard() {
     timer.current = window.setTimeout(() => setState("idle"), 2600);
   };
   return (
-    <div className="pn-email">
-      <span className="pn-email-label">Email</span>
-      <a ref={addrRef} className="pn-email-addr" href={`mailto:${EMAIL}`}>
+    <div className="pn-letter">
+      <span className="pn-letter-to">To Nisarg Patel</span>
+      <PixelArt rows={STAMP} colors={STAMP_COLORS} className="pn-stamp" />
+      <a ref={addrRef} className="pn-letter-addr" href={`mailto:${EMAIL}`}>
         {EMAIL}
       </a>
       <button type="button" className={`pn-btn pn-copy ${state === "copied" ? "is-done" : ""}`} onClick={copy}>
@@ -268,7 +290,7 @@ function EmailCard() {
         )}
         {state === "copied" ? "Copied" : "Copy"}
       </button>
-      <p className="pn-email-status" role="status">
+      <p className="pn-letter-status" role="status">
         {state === "copied" && "Email address copied."}
         {state === "manual" && "Selected. Press Ctrl+C (or ⌘C) to copy."}
       </p>
@@ -281,7 +303,6 @@ export function ContactSection() {
     <div className="pn-contact">
       <p className="pn-lead pn-lead-sm">Email is the quickest way to reach me. I read everything.</p>
       <EmailCard />
-      <Rule />
       <div className="pn-actions">
         <ExtLink href={LINKEDIN_URL} className="pn-btn">
           LinkedIn ↗

@@ -23,7 +23,7 @@ function sourceOf(url: string): Source {
 function PlayIcon() {
   return (
     <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
-      <circle cx="24" cy="24" r="23" fill="rgba(6,20,16,0.55)" stroke="rgba(255,255,255,0.7)" strokeWidth="1.5" />
+      <circle cx="24" cy="24" r="23" fill="rgba(31,24,51,0.6)" stroke="rgba(255,255,255,0.7)" strokeWidth="1.5" />
       <path d="M19 15.5v17l14-8.5z" fill="#fff6dc" />
     </svg>
   );
@@ -36,7 +36,9 @@ function VideoCard({ v }: { v: CreativeVideo }) {
   const poster = v.poster ? asset(v.poster) : src.kind === "youtube" ? `https://i.ytimg.com/vi/${src.id}/hqdefault.jpg` : undefined;
   return (
     <figure className="cr-video">
-      <div className="cr-frame">
+      {/* a framed canvas on the easel's ledge */}
+      <div className="cr-canvas">
+        <div className="cr-frame">
         {src.kind === "file" ? (
           <video src={src.src} poster={poster} controls preload="metadata" playsInline />
         ) : src.kind === "drive" ? (
@@ -62,6 +64,7 @@ function VideoCard({ v }: { v: CreativeVideo }) {
             <PlayIcon />
           </button>
         )}
+        </div>
       </div>
       <figcaption>
         <span className="cr-title">{v.title}</span>

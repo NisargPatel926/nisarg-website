@@ -118,7 +118,7 @@ export default function ModelLaunches() {
             {hoverMonth !== null && (
               <g>
                 <line x1={x(hoverMonth)} x2={x(hoverMonth)} y1={PAD.t} y2={y(0)} className="xp-crosshair" />
-                <circle cx={x(hoverMonth)} cy={y(TOKEN_INDEX[hoverMonth].value)} r={5} fill="#e8c77a" stroke="#0d2019" strokeWidth={2} />
+                <circle cx={x(hoverMonth)} cy={y(TOKEN_INDEX[hoverMonth].value)} r={5} fill="#e8c77a" stroke="#1f1833" strokeWidth={2} />
               </g>
             )}
             <text x={x(0) + 6} y={y(1) - 8} className="xp-endlabel">1×</text>
@@ -132,7 +132,7 @@ export default function ModelLaunches() {
               </div>
               {hoveredLaunches.map((m) => (
                 <div key={m.family} className="xp-tooltip-launch">
-                  ◆ {m.family} <span>· {m.provider}</span>
+                  ○ {m.family} <span>· {m.provider}</span>
                 </div>
               ))}
             </div>
@@ -141,8 +141,8 @@ export default function ModelLaunches() {
         <div className="xp-chart-foot">
           <span>
             {TOKEN_INDEX_ILLUSTRATIVE
-              ? "Endpoints are actual (+1,100%). The curve between them is illustrative. ◆ marks a launch."
-              : "◆ marks a launch."}
+              ? "Endpoints are actual (+1,100%). The curve between them is illustrative. ○ marks a launch."
+              : "○ marks a launch."}
           </span>
         </div>
       </div>

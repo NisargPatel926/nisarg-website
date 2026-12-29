@@ -17,25 +17,25 @@ export interface PanelState {
 }
 
 const MORPH_MS = 640;
-/** How long the glass takes to grow or shrink when you switch sections. */
+/** How long the board takes to grow or shrink when you switch sections. */
 const RESIZE_MS = 520;
 const EASE = "cubic-bezier(.2,.8,.22,1)";
 /** Soft settle with no overshoot, for resizing between sections. */
 const EASE_RESIZE = "cubic-bezier(.32,.72,0,1)";
 
-const rectFrames = (r: DOMRect, radius: number) => ({
+const rectFrames = (r: DOMRect) => ({
   left: `${r.left}px`,
   top: `${r.top}px`,
   width: `${r.width}px`,
   height: `${r.height}px`,
-  borderRadius: `${radius}px`,
 });
 
 /**
- * The glass panel that grows out of a tree's tag. A plain glass "ghost" morphs between the tag and
- * the panel's rectangle (animating its real size, so corners stay round), then hands over to the panel.
+ * The panel that grows out of a season's placard: a sheet of parchment in the placard's wooden frame.
+ * An empty "ghost" of the frame morphs between the placard and the panel's rectangle (animating its real
+ * size, so the frame never stretches), then hands over to the panel.
  *
- * Switching sections lays the new section out once, at its final size, then lets the glass behind it
+ * Switching sections lays the new section out once, at its final size, then lets the board behind it
  * grow or shrink to fit while the new content is revealed with it. Nothing inside reflows mid-animation,
  * which is what keeps it smooth.
  */
@@ -57,7 +57,7 @@ export default function TreePanel({
   origin: (id: HeroId) => { rect: DOMRect; tilt: number } | null;
   reducedMotion: boolean;
   onChange: (next: PanelState) => void;
-  /** the closing glass has nearly reached the tag: show the tag again so the two cross-fade */
+  /** the closing board has nearly reached the tag: show the tag again so the two cross-fade */
   onLanding: () => void;
   /** the panel has started to close */
   onClosing?: () => void;
@@ -73,7 +73,7 @@ export default function TreePanel({
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  /** where the glass was just before a section change, including mid-animation */
+  /** where the board was just before a section change, including mid-animation */
   const fromRect = useRef<DOMRect | null>(null);
   const settledRect = useRef<DOMRect | null>(null);
   const resizeAnims = useRef<Animation[]>([]);
@@ -103,13 +103,13 @@ export default function TreePanel({
     // on top of it, so nothing behind ever shows through. It's removed once the panel is fully in.
     const g = ghost.animate(
       [
-        { ...rectFrames(from, 7), easing: EASE },
-        { ...rectFrames(to, 22), offset: 0.78 },
-        { ...rectFrames(to, 22) },
+        { ...rectFrames(from), easing: EASE },
+        { ...rectFrames(to), offset: 0.78 },
+        { ...rectFrames(to) },
       ],
       { duration: MORPH_MS + 160, fill: "forwards" },
     );
-    // it leaves the tree as the wooden sign and turns into the journal on the way
+    // it leaves the tree as the wooden sign and turns into the page on the way
     woodRef.current?.animate([{ opacity: 1 }, { opacity: 1, offset: 0.04 }, { opacity: 0, offset: 0.28 }, { opacity: 0 }], {
       duration: MORPH_MS + 160,
       fill: "forwards",
@@ -154,14 +154,14 @@ export default function TreePanel({
     }
     dialog.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-in", fill: "forwards" });
     ghost.style.display = "block";
-    // the glass lands on the tag at the tag's own tilt, then the tag takes over underneath it
+    // the board lands on the tag at the tag's own tilt, then the tag takes over underneath it
     // eased shrink for the first 80%, then a short linear fade once it sits exactly on the tag
     const total = MORPH_MS + 120;
     const g = ghost.animate(
       [
-        { ...rectFrames(from, 22), rotate: "0deg", opacity: 1, easing: EASE },
-        { ...rectFrames(to, 7), rotate: `${target.tilt}deg`, opacity: 1, offset: 0.8, easing: "linear" },
-        { ...rectFrames(to, 7), rotate: `${target.tilt}deg`, opacity: 0 },
+        { ...rectFrames(from), rotate: "0deg", opacity: 1, easing: EASE },
+        { ...rectFrames(to), rotate: `${target.tilt}deg`, opacity: 1, offset: 0.8, easing: "linear" },
+        { ...rectFrames(to), rotate: `${target.tilt}deg`, opacity: 0 },
       ],
       { duration: total, fill: "forwards" },
     );
@@ -170,7 +170,7 @@ export default function TreePanel({
       duration: total,
       fill: "forwards",
     });
-    // the tag starts fading back in just before the glass arrives, so the board never blinks out
+    // the tag starts fading back in just before the board arrives, so the board never blinks out
     const landing = window.setTimeout(onLanding, total * 0.68);
     g.onfinish = () => {
       window.clearTimeout(landing);
@@ -191,7 +191,7 @@ export default function TreePanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [close]);
 
-  // Grow or shrink the glass from where it was to the new section's size. Runs before paint.
+  // Grow or shrink the board from where it was to the new section's size. Runs before paint.
   const firstLayout = useRef(true);
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -215,8 +215,9 @@ export default function TreePanel({
       return;
     }
     const timing = { duration: RESIZE_MS, easing: EASE_RESIZE };
-    const inset = (t: number, r: number, b: number, l: number) =>
-      `inset(${Math.max(0, t)}px ${Math.max(0, r)}px ${Math.max(0, b)}px ${Math.max(0, l)}px round 22px)`;
+    // the content's own padding keeps it clear of the wooden frame, so clip to the page inside it
+    const f = parseFloat(getComputedStyle(content).paddingLeft);
+    const inset = (...sides: number[]) => `inset(${sides.map((s) => `${Math.max(0, s) + f}px`).join(" ")})`;
     resizeAnims.current = [
       surface.animate(
         [
@@ -225,7 +226,7 @@ export default function TreePanel({
         ],
         timing,
       ),
-      // the new content is revealed exactly as far as the glass has grown
+      // the new content is revealed exactly as far as the board has grown
       content.animate(
         [{ clipPath: inset(dy, to.right - from.right, to.bottom - from.bottom, dx) }, { clipPath: inset(0, 0, 0, 0) }],
         timing,
@@ -278,7 +279,7 @@ export default function TreePanel({
     }
   };
 
-  /** Switch sections, noting where the glass is right now so the resize starts from there. */
+  /** Switch sections, noting where the board is right now so the resize starts from there. */
   const change = (next: PanelState) => {
     fromRect.current = surfaceRef.current?.getBoundingClientRect() ?? null;
     onChange(next);
@@ -286,9 +287,9 @@ export default function TreePanel({
   const go = (id: HeroId) => change({ id });
 
   return (
-    <div className={`pn-layer is-${phase}`}>
+    <div className={`pn-layer is-${phase}`} data-section={state.id}>
       <div ref={scrimRef} className="pn-scrim" onClick={close} aria-hidden="true" />
-      <div ref={ghostRef} className="pn-ghost forest-glass" aria-hidden="true">
+      <div ref={ghostRef} className="pn-ghost pn-board" aria-hidden="true">
         <div ref={woodRef} className="pn-ghost-wood tree-wood" />
       </div>
       <div
@@ -301,7 +302,7 @@ export default function TreePanel({
         onKeyDown={trap}
         style={{ "--tone": hero.tone } as React.CSSProperties}
       >
-        <div ref={surfaceRef} className="pn-surface forest-glass" aria-hidden="true" />
+        <div ref={surfaceRef} className="pn-surface pn-board" aria-hidden="true" />
         <button
           ref={closeRef}
           type="button"
