@@ -1,6 +1,6 @@
 /**
- * The island's palette. Everything is drawn from short ramps, dark to light, the way 16-bit artists
- * shade: shadows lean plum or blue and highlights lean warm. The order matches RAMPS in blender/island.py.
+ * The island's palette. Everything is shaded along short ramps, dark to light, picked the way sprite
+ * artists do: shadows lean plum or blue and highlights lean warm. The order matches RAMPS in blender/island.py.
  */
 export const RAMPS: Record<string, string> = {
   springGrass: "2f5a3c 4a7d3f 6ea043 95c04c bcd862 dfee8d",

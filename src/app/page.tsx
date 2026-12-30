@@ -7,7 +7,8 @@ import { HEROES, HeroId } from "@/components/forest/heroes";
 import { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
 import SeasonIcon from "@/components/nav/SeasonIcon";
 import TreePanel, { PanelState } from "@/components/site/TreePanel";
-import { ExtLink, GITHUB_URL, LINKEDIN_URL } from "@/components/site/content";
+import { GITHUB_URL, LINKEDIN_URL } from "@/components/site/content";
+import { GitHubIcon, LinkedInIcon, ResumeIcon } from "@/components/site/icons";
 import { RESUME_PDF, asset } from "@/components/site/journal";
 
 /** Reads links like /#about, /#experience-gateway or the older /#resume into a panel to open. */
@@ -46,6 +47,8 @@ export default function Home() {
   const [away, setAway] = useState<HeroId | null>(null);
   // the closing panel is landing on its placard: show the placard so the two cross-fade
   const [landing, setLanding] = useState(false);
+  // whether the visitor has turned the camera, and whether they've come close enough to fill the screen
+  const [view, setView] = useState({ moved: false, zoomed: false });
   const [reducedMotion, setReducedMotion] = useState(false);
   const sceneRef = useRef<IslandScene | null>(null);
   const signs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -81,14 +84,36 @@ export default function Home() {
   const onFrame = useCallback(() => {
     const scene = sceneRef.current;
     if (!scene) return;
-    signs.current.forEach((el, i) => {
+    // where the placards are always up, seen from low down they would pile onto one another: stack them instead
+    const crowd = window.matchMedia("(hover: none), (max-width: 719px), (max-height: 520px)").matches && !awayRef.current;
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const spots = signs.current.map((el, i) => ({ el, p: scene.sign(i) })).sort((a, b) => a.p.away - b.p.away);
+    spots.forEach(({ el, p }) => {
       if (!el) return;
-      const p = scene.sign(i);
+      // nearer placards stand in front; ones off the side of the screen go away
+      el.style.zIndex = String(999 - Math.round(p.away));
+      el.toggleAttribute("data-off", !p.seen && !awayRef.current);
       const w = el.offsetWidth / 2 + 8;
       const x = Math.min(window.innerWidth - w, Math.max(w, p.x));
       el.style.left = `${Math.round(x)}px`;
-      el.style.top = `${Math.round(Math.max(el.offsetHeight + 8, p.y))}px`;
+      const h = el.offsetHeight + 4;
+      const top = h + 4;
+      let y = Math.max(top, p.y);
+      if (crowd && p.seen) {
+        // up out of the way of the nearer ones, or down once there's no room left above
+        let way = -1;
+        for (let n = 0; n < 12; n++) {
+          const o = placed.find((o) => Math.abs(o.x - x) < o.w + w - 12 && y > o.y - o.h && y - h < o.y);
+          if (!o) break;
+          if (way < 0 && o.y - o.h < top) way = 1;
+          y = way < 0 ? o.y - o.h : o.y + h;
+        }
+        placed.push({ x, y, w, h });
+      }
+      el.style.top = `${Math.round(y)}px`;
     });
+    const v = scene.view();
+    setView((was) => (was.moved === v.moved && was.zoomed === v.zoomed ? was : v));
   }, []);
 
   const onScene = useCallback((scene: IslandScene | null) => {
@@ -172,8 +197,8 @@ export default function Home() {
   }, [panel, away]);
 
   return (
-    <main className={`stage ${away ? "is-away" : ""}`}>
-      <div className="stage-ui" inert={!!away}>
+    <main className={`stage ${away ? "is-away" : view.zoomed ? "is-close" : ""}`}>
+      <div className="stage-ui" inert={!!away || view.zoomed}>
         <header className="stage-title">
           <h1 className="forest-title">Nisarg Patel</h1>
           <p className="stage-role">Product manager in AI</p>
@@ -201,14 +226,14 @@ export default function Home() {
             ))}
           </nav>
           <div className="stage-links">
-            <ExtLink href={LINKEDIN_URL} className="stage-chip">
-              LinkedIn ↗
-            </ExtLink>
-            <ExtLink href={GITHUB_URL} className="stage-chip">
-              GitHub ↗
-            </ExtLink>
-            <a href={asset(RESUME_PDF)} download="Nisarg_Patel_Resume.pdf" className="stage-chip">
-              Resume ↓
+            <a href={LINKEDIN_URL} target="_blank" rel="noopener noreferrer" className="stage-icon" aria-label="LinkedIn" title="LinkedIn">
+              <LinkedInIcon />
+            </a>
+            <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className="stage-icon" aria-label="GitHub" title="GitHub">
+              <GitHubIcon />
+            </a>
+            <a href={asset(RESUME_PDF)} download="Nisarg_Patel_Resume.pdf" className="stage-icon" aria-label="Download resume (PDF)" title="Download resume (PDF)">
+              <ResumeIcon />
             </a>
           </div>
         </header>
@@ -242,8 +267,10 @@ export default function Home() {
         onFrame={onFrame}
         onHover={warmIndex}
         onPick={(i) => visit({ id: HEROES[i].id })}
+        onReset={goHome}
         active={!away}
         pointing={!!hot}
+        moved={view.moved}
       />
       {panel && (
         <TreePanel

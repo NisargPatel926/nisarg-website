@@ -24,8 +24,10 @@ export default function IslandCanvas({
   onFrame,
   onHover,
   onPick,
+  onReset,
   active,
   pointing,
+  moved,
 }: {
   /** Hands the page the running island. */
   onScene: (scene: IslandScene | null) => void;
@@ -33,9 +35,12 @@ export default function IslandCanvas({
   /** The season under the cursor, or -1. */
   onHover: (season: number) => void;
   onPick: (season: number) => void;
+  onReset: () => void;
   /** Whether the whole island is on screen and can be pointed at. */
   active: boolean;
   pointing: boolean;
+  /** Whether the view has been changed from the usual one. */
+  moved: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<IslandScene | null>(null);
@@ -43,7 +48,9 @@ export default function IslandCanvas({
   const [state, setState] = useState<"loading" | "ready" | "still">("loading");
   const [sound, setSound] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const press = useRef<{ x: number; y: number; last: number; moved: boolean } | null>(null);
+  /** fingers (or the mouse button) currently down, by pointer id */
+  const down = useRef(new Map<number, { x: number; y: number }>());
+  const press = useRef<{ x: number; y: number; when: number; moved: boolean } | null>(null);
   const cbs = useRef({ onScene, onFrame });
   cbs.current = { onScene, onFrame };
 
@@ -106,29 +113,77 @@ export default function IslandCanvas({
     }
   };
 
-  const onMove = (e: React.PointerEvent) => {
+  // the wheel, or two fingers on a trackpad, moves closer and further away
+  useEffect(() => {
+    if (!active) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!sceneRef.current) return;
+      e.preventDefault();
+      const lines = e.deltaMode === 1 ? 16 : 1;
+      const step = Math.max(-120, Math.min(120, e.deltaY * lines)) * (e.ctrlKey ? 0.01 : 0.0022);
+      sceneRef.current.zoom(Math.exp(step), e.clientX, e.clientY);
+    };
+    // arrow keys look around, plus and minus zoom
+    const onKey = (e: KeyboardEvent) => {
+      const scene = sceneRef.current;
+      if (!scene || e.ctrlKey || e.metaKey || e.altKey) return;
+      const turn = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 45], ArrowDown: [0, -45] }[e.key];
+      if (turn) scene.drag(turn[0], turn[1]);
+      else if (e.key === "+" || e.key === "=") scene.zoom(0.8);
+      else if (e.key === "-") scene.zoom(1.25);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [active]);
+
+  const onDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!active || e.button !== 0) return;
+    down.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (down.current.size === 1) press.current = { x: e.clientX, y: e.clientY, when: 0, moved: false };
+    else if (press.current) press.current.moved = true; // a pinch is never a tap
+    sceneRef.current?.hold();
+  };
+  const onMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const scene = sceneRef.current;
     if (!scene) return;
     if (e.pointerType === "mouse") scene.move(e.clientX, e.clientY, Math.hypot(e.movementX, e.movementY));
     if (!active) return;
+    const was = down.current.get(e.pointerId);
     const p = press.current;
-    if (p) {
-      if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 7) {
+    if (!was || !p) {
+      if (e.pointerType === "mouse") onHover(scene.pick(e.clientX, e.clientY));
+      return;
+    }
+    const now = { x: e.clientX, y: e.clientY };
+    if (down.current.size > 1) {
+      const other = [...down.current].find(([id]) => id !== e.pointerId)![1];
+      const gap = (a: { x: number; y: number }) => Math.max(20, Math.hypot(a.x - other.x, a.y - other.y));
+      scene.zoom(gap(was) / gap(now), (now.x + other.x) / 2, (now.y + other.y) / 2);
+    } else {
+      if (!p.moved && Math.hypot(now.x - p.x, now.y - p.y) <= 7) return;
+      if (!p.moved) {
         p.moved = true;
         setDragging(true);
         onHover(-1);
         e.currentTarget.setPointerCapture(e.pointerId);
       }
-      if (p.moved) scene.drag(e.clientX - p.last);
-      p.last = e.clientX;
-      return;
+      scene.drag(now.x - was.x, now.y - was.y);
+      p.when = e.timeStamp;
     }
-    if (e.pointerType === "mouse") onHover(scene.pick(e.clientX, e.clientY));
+    down.current.set(e.pointerId, now);
   };
-  const onUp = (e: React.PointerEvent) => {
+  const onUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!down.current.delete(e.pointerId) || down.current.size) return;
     const p = press.current;
     press.current = null;
     setDragging(false);
+    sceneRef.current?.release(p ? e.timeStamp - p.when : 999);
     if (!p || p.moved || !active || e.type !== "pointerup") return;
     const s = sceneRef.current?.pick(e.clientX, e.clientY) ?? -1;
     if (s >= 0) onPick(s);
@@ -140,20 +195,18 @@ export default function IslandCanvas({
         ref={canvasRef}
         aria-hidden="true"
         className={`island is-${state} ${dragging ? "is-dragging" : pointing ? "is-pointing" : ""}`}
-        onPointerDown={(e) => {
-          if (active && e.button === 0) press.current = { x: e.clientX, y: e.clientY, last: e.clientX, moved: false };
-        }}
+        onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
         onPointerCancel={onUp}
-        onPointerLeave={() => {
-          if (!press.current?.moved) press.current = null;
+        onPointerLeave={(e) => {
+          if (!press.current?.moved) onUp(e);
           onHover(-1);
         }}
       />
       {state === "still" && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={asset("/island.png")} alt="" className="island-still" />
+        <img src={asset("/island.webp")} alt="" className="island-still" />
       )}
       <button
         type="button"
@@ -176,6 +229,27 @@ export default function IslandCanvas({
         </svg>
         <span>{sound ? "Sound on" : "Sound off"}</span>
       </button>
+      {state === "ready" && active && (
+        <div className="look" role="group" aria-label="View of the island">
+          {moved ? (
+            <button type="button" className="look-reset" onClick={onReset}>
+              Reset view
+            </button>
+          ) : (
+            <span className="look-hint">Drag to look around</span>
+          )}
+          <button type="button" className="look-btn" aria-label="Zoom out" title="Zoom out" onClick={() => sceneRef.current?.zoom(1.4)}>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M3 7h10v2H3z" />
+            </svg>
+          </button>
+          <button type="button" className="look-btn" aria-label="Zoom in" title="Zoom in" onClick={() => sceneRef.current?.zoom(1 / 1.4)}>
+            <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z" />
+            </svg>
+          </button>
+        </div>
+      )}
     </>
   );
 }

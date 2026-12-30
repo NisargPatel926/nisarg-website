@@ -3,9 +3,9 @@ import { MOODS, RAMPS, TimeOfDay, colors, rampPixels } from "./ramps";
 import * as S from "./shaders";
 
 /**
- * The floating island. The model comes from blender/island.py; this draws it live at a fraction of the
- * screen's resolution so every pixel is a big one, and flies the camera between the whole island and its
- * four seasons.
+ * The floating island. The model comes from blender/island.py; this draws it live in the
+ * manner of a 32-bit console (small pixels, rich blended colour), flies the camera between the whole island
+ * and its four seasons, and lets the visitor look at it from any side.
  */
 
 interface MeshInfo { name: string; pos: number[]; nrm: number[]; dat: number[]; idx: number[]; wide: boolean; verts: number }
@@ -46,9 +46,19 @@ export interface IslandOptions {
   onAudio?: (wind: number, rustle: number) => void;
 }
 
-const SPAN = 150;
+/** Blends by alpha but leaves the alpha already there, which tells the last step where the solid island is. */
+const SOFT: THREE.ShaderMaterialParameters = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.OneFactor,
+};
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const lerp = THREE.MathUtils.lerp;
+/** The same angle, between -180 and 180 degrees. */
+const short = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const V = (l: [number, number, number]) => new THREE.Vector3(...l);
 
 export class IslandScene {
@@ -68,7 +78,9 @@ export class IslandScene {
   private head: Head;
   private W = 1;
   private H = 1;
-  private px = 2;
+  private px = 1;
+  /** 2 on machines that can't keep up: a quarter of the pixels. */
+  private coarse = 1;
   private raf = 0;
   private last = 0;
   private t = 0;
@@ -79,8 +91,13 @@ export class IslandScene {
   private from: Pose | null = null;
   private to: Pose;
   private flight = { t: 1, ms: 1, done: null as null | (() => void) };
-  private spin = 0;
-  private spinV = 0;
+  /** How fast the view is still turning after a drag, in radians a second. */
+  private turn = { az: 0, el: 0 };
+  /** Where a zoom is heading. */
+  private goal: { dist: number; x: number; z: number } | null = null;
+  /** Whether the visitor has moved the camera from its usual spot. */
+  private moved = false;
+  private held = false;
   private lean = { x: 0, y: 0, tx: 0, ty: 0 };
   private pointer = new THREE.Vector3(999, 0, 999);
   private gust = 0;
@@ -105,8 +122,8 @@ export class IslandScene {
     const { data, rows } = rampPixels();
     const ramps = new THREE.DataTexture(data, 6, rows);
     ramps.needsUpdate = true;
-    this.shadow = new THREE.WebGLRenderTarget(1536, 1536, { depthTexture: new THREE.DepthTexture(1536, 1536, THREE.UnsignedIntType) });
-    this.target = new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.shadow = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType) });
+    this.target = new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, samples: 4 });
     this.disposables.push(ramps, this.shadow, this.target);
 
     const val = <T,>(value: T) => ({ value });
@@ -132,8 +149,10 @@ export class IslandScene {
       uInk: val(new THREE.Vector3()),
       uStars: val(0),
       uSink: val(0),
-      uRes: val(new THREE.Vector2()),
-      uSpan: val(SPAN),
+      uPitch: val(0),
+      uUnproject: val(new THREE.Matrix4()),
+      uAt: val(new THREE.Vector3()),
+      uDist: val(100),
       uSmoke: val(new THREE.Vector3(...(this.head.smoke as [number, number, number]))),
       uFarA: val(90),
       uFarB: val(230),
@@ -143,9 +162,9 @@ export class IslandScene {
       uNear: val(this.camera.near),
       uFar: val(this.camera.far),
       uEdge: val(1),
+      uInkDepth: val(1),
       uEye: val(new THREE.Vector3()),
       uClear: val(0),
-      uTurn: val(0),
     };
 
     this.build(model);
@@ -203,13 +222,13 @@ export class IslandScene {
     w.setAttribute("position", new THREE.BufferAttribute(at(Int16Array, head.water.pos), 3));
     w.setAttribute("att", new THREE.BufferAttribute(at(Float32Array, head.water.att), 4));
     w.setIndex(new THREE.BufferAttribute(at(Uint16Array, head.water.idx), 1));
-    add(w, this.mat(S.waterVert, S.waterFrag), this.island, 1);
+    add(w, this.mat(S.waterVert, S.waterFrag, {}, SOFT), this.island, 2);
 
     this.solids.add(this.shadowIsland);
     this.scene.add(this.island);
     const screen = new THREE.PlaneGeometry(2, 2);
     add(screen, this.mat(S.skyVert, S.skyFrag, {}, { depthWrite: false, depthTest: false }), this.scene, -1);
-    add(screen, this.mat(S.skyVert, S.postFrag, {}, { depthWrite: false, depthTest: false }), this.post);
+    add(screen, this.mat(S.screenVert, S.postFrag, {}, { depthWrite: false, depthTest: false }), this.post);
 
     // the same sky every visit
     let seed = 11;
@@ -220,25 +239,34 @@ export class IslandScene {
     const info: number[] = [];
     const ups: number[] = [];
     const bank = (x: number, y: number, z: number, size: number, n: number, speed: number) => {
+      const way = rnd() * Math.PI * 2;
+      const cos = Math.cos(way);
+      const sin = Math.sin(way);
       for (let i = 0; i < n; i++) {
         // small puffs heaped into a dome with a flat bottom
         const u = r2(-1, 1);
         const dome = Math.sqrt(1 - u * u) * (0.75 + 0.25 * Math.sin(u * 7 + x));
         const v = Math.pow(rnd(), 0.8) * dome;
         const r = size * r2(0.15, 0.3) * (1.15 - 0.4 * v);
-        puffs.push(x + u * size * 1.8, y + v * size * 0.8, z + (0.5 - v) * size * 0.7 + r2(-0.1, 0.1) * size, r);
+        const along = u * size * 1.7;
+        const across = r2(-0.75, 0.75) * dome * (1 - 0.6 * v) * size;
+        puffs.push(x + along * cos - across * sin, y + v * size * 0.8, z + along * sin + across * cos, r);
         info.push(speed, rnd(), 0);
         ups.push(v);
       }
     };
-    // a sea of cloud far below, thinning toward the front, then a few loose ones up high and up close
-    for (let i = 0; i < 84; i++) {
-      const z = r2(-150, 8);
-      bank(r2(-SPAN, SPAN), -52 + r2(-5, 5), z, r2(10, 19), 30, 0.35 + (z + 150) * 0.003);
-    }
-    for (let i = 0; i < 26; i++) bank(r2(-SPAN, SPAN) * 0.8, r2(-74, -64), r2(8, 60), r2(8, 13), 26, 0.85);
-    for (let i = 0; i < 7; i++) bank(-SPAN + i * 43 + r2(-9, 9), r2(-4, 22), r2(-120, -80), r2(5, 9), 24, 0.3);
-    for (let i = 0; i < 4; i++) bank(-120 + i * 75 + r2(-10, 10), r2(-29, -25), r2(22, 32), r2(4, 6), 24, 0.7);
+    // a sea of cloud far below on every side, then a few loose ones up high and up close
+    const around = (n: number, r0: number, r1: number, y0: number, y1: number, s0: number, s1: number, puffsEach: number, speed: number) => {
+      for (let i = 0; i < n; i++) {
+        // spread evenly, the way seeds sit in a sunflower
+        const a = i * 2.39996 + rnd() * 0.5;
+        const r = Math.sqrt(lerp(r0 * r0, r1 * r1, (i + rnd()) / n));
+        bank(Math.sin(a) * r, r2(y0, y1), Math.cos(a) * r, r2(s0, s1), puffsEach, speed);
+      }
+    };
+    around(150, 0, 185, -57, -47, 10, 19, 30, 0.003);
+    around(13, 135, 175, -4, 26, 7, 13, 24, 0.002);
+    around(8, 30, 42, -31, -26, 4, 6, 24, 0.006);
     for (let i = 0; i < 9; i++) {
       puffs.push(0, 0, 0, 1);
       info.push(0, i / 9, 1);
@@ -251,14 +279,21 @@ export class IslandScene {
         info.push(0, rnd(), 2);
         ups.push(0.9);
       }
-    const disc = new THREE.InstancedBufferGeometry();
-    disc.setAttribute("position", screen.getAttribute("position"));
-    disc.setIndex(screen.getIndex());
-    disc.setAttribute("iPuff", new THREE.InstancedBufferAttribute(new Float32Array(puffs), 4));
-    disc.setAttribute("iInfo", new THREE.InstancedBufferAttribute(new Float32Array(info), 3));
-    disc.setAttribute("iUp", new THREE.InstancedBufferAttribute(new Float32Array(ups), 1));
-    disc.instanceCount = info.length / 3;
-    add(disc, this.mat(S.puffVert, S.puffFrag), this.scene, 2);
+    // clouds first, then the falls, then smoke and mist over both
+    const soft = 9 + head.falls.length * 12;
+    const hard = ups.length - soft;
+    const discs = (from: number, n: number, material: THREE.Material, order: number) => {
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute("position", screen.getAttribute("position"));
+      g.setIndex(screen.getIndex());
+      g.setAttribute("iPuff", new THREE.InstancedBufferAttribute(new Float32Array(puffs.slice(from * 4, (from + n) * 4)), 4));
+      g.setAttribute("iInfo", new THREE.InstancedBufferAttribute(new Float32Array(info.slice(from * 3, (from + n) * 3)), 3));
+      g.setAttribute("iUp", new THREE.InstancedBufferAttribute(new Float32Array(ups.slice(from, from + n)), 1));
+      g.instanceCount = n;
+      add(g, material, this.scene, order);
+    };
+    discs(0, hard, this.mat(S.puffVert, S.puffFrag, {}, SOFT), 1);
+    discs(hard, soft, this.mat(S.puffVert, S.puffFrag, {}, { ...SOFT, depthWrite: false }), 3);
 
     // petals over spring, fireflies in summer, leaves in autumn, snow in winter
     const mp: number[] = [];
@@ -281,7 +316,7 @@ export class IslandScene {
     motes.setAttribute("iInfo", new THREE.BufferAttribute(new Float32Array(mi), 4));
     const pts = new THREE.Points(motes, this.mat(S.moteVert, S.moteFrag));
     pts.frustumCulled = false;
-    pts.renderOrder = 3;
+    pts.renderOrder = 4;
     this.scene.add(pts);
     this.disposables.push(motes);
 
@@ -364,10 +399,11 @@ export class IslandScene {
   fly(i: number, { instant = false, done }: { instant?: boolean; done?: () => void } = {}) {
     this.focus = i;
     this.quiet = false;
-    // carry any spin over into the pose, going the short way around
-    const spun = ((((this.spin + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-    this.from = { ...this.pose, az: this.pose.az + spun };
-    this.spin = this.spinV = 0;
+    // however far the view has been turned, go back the short way around
+    this.from = { ...this.pose, az: short(this.pose.az), el: short(this.pose.el) };
+    this.turn.az = this.turn.el = 0;
+    this.goal = null;
+    this.moved = false;
     this.to = i < 0 ? this.home() : this.landing(i);
     const far = Math.abs(Math.log(this.from.dist / this.to.dist)) + Math.hypot(this.from.x - this.to.x, this.from.z - this.to.z) / 40;
     this.flight = { t: 0, ms: instant || this.opts.reducedMotion ? 0 : clamp(700 + far * 430, 700, 1700), done: done ?? null };
@@ -388,11 +424,72 @@ export class IslandScene {
     if (this.opts.reducedMotion) this.draw(0);
   }
 
-  drag(dx: number) {
-    const d = (dx / Math.max(this.W, 500)) * 3.4;
-    this.spin -= d;
-    this.spinV = -d * 60;
-    if (this.opts.reducedMotion) { this.spinV = 0; this.draw(0); }
+  /** Look at the island from somewhere else: sideways goes around it, up and down goes over or under. */
+  drag(dx: number, dy: number) {
+    if (this.focus >= 0 || this.flight.t < 1) return;
+    // once over the top the world is upside down, and so is left and right
+    const flip = Math.cos(this.pose.el) < 0 ? -1 : 1;
+    const az = (-dx / Math.max(this.W, 500)) * 3.4 * flip;
+    const el = (dy / Math.max(this.H, 500)) * 3;
+    this.pose.az += az;
+    this.pose.el += el;
+    this.moved = true;
+    if (this.opts.reducedMotion) this.draw(0);
+    else this.turn = { az: lerp(this.turn.az, az * 60, 0.5), el: lerp(this.turn.el, el * 60, 0.5) };
+  }
+
+  hold() {
+    this.held = true;
+    this.turn.az = this.turn.el = 0;
+  }
+
+  /** The hand let go, having last moved this many ms ago. */
+  release(idle: number) {
+    this.held = false;
+    if (idle > 90) this.turn.az = this.turn.el = 0;
+  }
+
+  /** Move closer (below 1) or further away (above 1), toward a point on the screen if there is one. */
+  zoom(by: number, cx?: number, cy?: number) {
+    if (this.focus >= 0 || this.flight.t < 1) return;
+    const h = this.home();
+    const g = this.goal ?? { dist: this.pose.dist, x: this.pose.x, z: this.pose.z };
+    const dist = clamp(g.dist * by, this.closest(), h.dist * 1.35);
+    const p = cx === undefined || cy === undefined ? null : this.at(cx, cy, 2);
+    const k = dist / g.dist;
+    let x = g.x;
+    let z = g.z;
+    if (p && Math.hypot(p.x, p.z) < 34) {
+      x = p.x + (x - p.x) * k;
+      z = p.z + (z - p.z) * k;
+    }
+    // stay over the island, and settle back on its middle on the way out
+    const reach = 27 * clamp(1.25 * (1 - dist / h.dist), 0, 1);
+    const r = Math.hypot(x, z);
+    if (r > reach) {
+      x *= reach / r;
+      z *= reach / r;
+    }
+    this.goal = { dist, x, z };
+    this.moved = true;
+    if (this.opts.reducedMotion) this.draw(0);
+  }
+
+  /** What the page needs to know: has the view been changed, and is the island filling the screen? */
+  view() {
+    const zoomed = this.focus < 0 && this.flight.t >= 1 && this.inward(this.goal?.dist ?? this.pose.dist) > 0.16;
+    return { moved: this.moved && this.focus < 0, zoomed };
+  }
+
+  /** 0 at the usual distance, 1 right in among the trees. */
+  private inward(dist: number) {
+    const h = this.home();
+    return clamp(Math.log(h.dist / dist) / Math.log(h.dist / 30), 0, 1);
+  }
+
+  /** From above you can go in among the trees; from the side and below the rock is in the way. */
+  private closest() {
+    return lerp(24, 62, 1 - THREE.MathUtils.smoothstep(Math.sin(this.pose.el), -0.05, 0.42));
   }
 
   move(cx: number, cy: number, speed: number) {
@@ -412,18 +509,43 @@ export class IslandScene {
   sign(i: number) {
     const [x, y, z] = this.head.land[i];
     const near = clamp((60 - this.pose.dist) / 40, 0, 1);
-    const p = new THREE.Vector3(x, y + 8.6 - near * 3.4, z).project(this.camera);
-    return { x: (p.x * 0.5 + 0.5) * this.W, y: (0.5 - p.y * 0.5) * this.H };
+    const at = new THREE.Vector3(x, y + 7.6 - near * 3.4, z);
+    const away = at.distanceTo(this.camera.position);
+    const p = at.project(this.camera);
+    const seen = p.z < 1 && Math.abs(p.x) < 1.02 && Math.abs(p.y) < 1.02;
+    return { x: (p.x * 0.5 + 0.5) * this.W, y: (0.5 - p.y * 0.5) * this.H, away, seen };
+  }
+
+  /** Glide toward where a zoom is heading, and frame the island for how close it is. */
+  private settle(dt: number) {
+    const p = this.pose;
+    const h = this.home();
+    if (this.goal) {
+      const k = dt ? 1 - Math.exp(-dt * 9) : 1;
+      p.dist = Math.exp(lerp(Math.log(p.dist), Math.log(this.goal.dist), k));
+      p.x = lerp(p.x, this.goal.x, k);
+      p.z = lerp(p.z, this.goal.z, k);
+      if (Math.abs(p.dist / this.goal.dist - 1) < 0.002) this.goal = null;
+    }
+    p.dist = Math.max(p.dist, Math.min(this.closest(), h.dist));
+    const near = this.inward(p.dist);
+    // close up the name steps aside, and the island takes the middle
+    const middle = THREE.MathUtils.smoothstep(near, 0.05, 0.4);
+    p.y = lerp(h.y, 1.5, near);
+    p.sx = lerp(h.sx, 0, middle);
+    p.sy = lerp(h.sy, 0, middle);
   }
 
   private aim() {
     const p = this.pose;
     const still = this.opts.reducedMotion;
     const close = clamp(1 - p.dist / 150, 0, 1);
-    const az = p.az + this.spin + this.lean.x * (0.16 - 0.06 * close) + (still ? 0 : Math.sin(this.t * 0.16) * 0.03);
-    const el = clamp(p.el - this.lean.y * 0.1, 0.12, 1.3);
+    const az = p.az + this.lean.x * (0.16 - 0.06 * close) + (still ? 0 : Math.sin(this.t * 0.16) * 0.03);
+    const el = p.el - this.lean.y * 0.1;
     const tgt = new THREE.Vector3(p.x, p.y, p.z);
     this.camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(p.dist).add(tgt);
+    // "up" leans with the view, so it can pass straight over the top or underneath without snapping round
+    this.camera.up.set(-Math.sin(az) * Math.sin(el), Math.cos(el), -Math.cos(az) * Math.sin(el));
     this.camera.lookAt(tgt);
     this.camera.fov = p.fov;
     const w = this.target.width;
@@ -431,6 +553,13 @@ export class IslandScene {
     this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, Math.round(-p.sx * w), Math.round(-p.sy * h), w, h);
     this.camera.updateMatrixWorld(true);
+    const u = this.u;
+    (u.uUnproject.value as THREE.Matrix4).multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+    (u.uEye.value as THREE.Vector3).copy(this.camera.position);
+    (u.uAt.value as THREE.Vector3).copy(tgt);
+    u.uDist.value = p.dist;
+    const mid = new THREE.Vector3(0, 0, 1).applyMatrix4(u.uUnproject.value as THREE.Matrix4).sub(this.camera.position).normalize();
+    u.uPitch.value = Math.asin(clamp(mid.y, -1, 1));
   }
 
   // ---- light, size, frames ----------------------------------------------------------------------------------------
@@ -460,19 +589,26 @@ export class IslandScene {
   resize = () => {
     const W = this.canvas.clientWidth || window.innerWidth;
     const H = this.canvas.clientHeight || window.innerHeight;
-    const wasHome = this.focus < 0;
+    const wide = this.to.dist;
     this.W = W;
     this.H = H;
-    this.px = clamp(Math.round(Math.min(H / 380, W / 330)), 2, 5);
-    if (W < 720) this.px = 2;
+    // small pixels, always a whole number of the screen's own
+    const dpr = window.devicePixelRatio || 1;
+    let big = Math.max(1, Math.round((W < 720 ? 0.75 : 1.2) * dpr));
+    // and never more of them than a modest graphics card can fill
+    while ((W * H * dpr * dpr) / (big * big) > 2.3e6) big++;
+    this.px = (big / dpr) * this.coarse;
     const w = Math.ceil(W / this.px);
     const h = Math.ceil(H / this.px);
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h, false);
     this.target.setSize(w, h);
-    (this.u.uRes.value as THREE.Vector2).set(w, h);
-    this.to = wasHome ? this.home() : this.landing(this.focus);
-    if (this.flight.t >= 1) this.pose = { ...this.to };
+    this.to = this.focus < 0 ? this.home() : this.landing(this.focus);
+    if (this.flight.t >= 1) {
+      // a phone's address bar sliding away shouldn't undo where the visitor has got to
+      if (this.moved) this.pose = { ...this.pose, dist: this.pose.dist * (this.to.dist / wide), sy: this.to.sy };
+      else this.pose = { ...this.to };
+    }
     if (this.last) this.draw(0);
   };
 
@@ -508,7 +644,12 @@ export class IslandScene {
     this.drew = 0;
     const gap = now - this.last;
     // moving: every frame.  drifting: 30 a second.  behind the panel: 12.
-    const busy = this.flight.t < 1 || Math.abs(this.spinV) > 0.05 || this.rise > 0.01;
+    const busy = this.flight.t < 1 || !!this.goal || Math.abs(this.turn.az) + Math.abs(this.turn.el) > 0.03 || this.rise > 0.01;
+    if (this.cost > 42 && this.coarse === 1 && this.t > 1) {
+      this.coarse = 2;
+      this.cost = 30;
+      this.resize();
+    }
     // on a machine that can't keep up, drift at a slower beat so the page itself stays quick
     const idle = this.cost > 45 ? Math.min(400, this.cost * 3) : 30;
     if (gap < (busy ? 12 : this.quiet ? Math.max(80, idle) : idle)) return;
@@ -526,7 +667,7 @@ export class IslandScene {
       this.flight.t = Math.min(1, this.flight.t + (dt * 1000) / this.flight.ms);
       const k = ease(this.flight.t);
       const p = {} as Pose;
-      for (const key of POSE_KEYS) p[key] = key === "dist" ? Math.exp(THREE.MathUtils.lerp(Math.log(this.from.dist), Math.log(this.to.dist), k)) : THREE.MathUtils.lerp(this.from[key], this.to[key], k);
+      for (const key of POSE_KEYS) p[key] = key === "dist" ? Math.exp(lerp(Math.log(this.from.dist), Math.log(this.to.dist), k)) : lerp(this.from[key], this.to[key], k);
       // between two seasons, pull up and over the trees on the way
       const hop = Math.hypot(this.from.x - this.to.x, this.from.z - this.to.z) * Math.min(1, 40 / Math.max(this.from.dist, this.to.dist));
       p.dist += Math.sin(Math.PI * k) * hop * 0.9;
@@ -542,19 +683,21 @@ export class IslandScene {
       const s = 1 - Math.exp(-dt * 4);
       this.lean.x += (this.lean.tx - this.lean.x) * s;
       this.lean.y += (this.lean.ty - this.lean.y) * s;
-      this.spin += this.spinV * dt * 0.4;
-      this.spinV *= Math.exp(-dt * 3.4);
+      this.pose.az += this.held ? 0 : this.turn.az * dt * 0.4;
+      this.pose.el += this.held ? 0 : this.turn.el * dt * 0.4;
+      this.turn.az *= Math.exp(-dt * 3.4);
+      this.turn.el *= Math.exp(-dt * 3.4);
       this.gust *= Math.exp(-dt * 1.6);
       this.rise *= Math.exp(-dt * 2.4);
     }
+    if (this.focus < 0 && this.flight.t >= 1 && this.moved) this.settle(dt);
     this.aim();
-    u.uTurn.value = this.pose.az + this.spin;
     // seasons rise when you point at them and step back when you don't
     const lift = u.uLift.value as THREE.Vector4;
     const k = dt ? 1 - Math.exp(-dt * 9) : 1;
     const shown = this.focus < 0 ? this.hot : -1;
-    for (let i = 0; i < 4; i++) lift.setComponent(i, THREE.MathUtils.lerp(lift.getComponent(i), shown === i ? 1 : 0, k));
-    u.uDim.value = THREE.MathUtils.lerp(u.uDim.value, shown >= 0 ? 1 : 0, k);
+    for (let i = 0; i < 4; i++) lift.setComponent(i, lerp(lift.getComponent(i), shown === i ? 1 : 0, k));
+    u.uDim.value = lerp(u.uDim.value, shown >= 0 ? 1 : 0, k);
     u.uGust.value = this.gust;
     // it hovers, and drifts up out of the cloud when the page opens
     const calm = clamp(this.pose.dist / 90, 0.08, 1);
@@ -572,13 +715,14 @@ export class IslandScene {
     (u.uShadowMat.value as THREE.Matrix4).copy(this.island.matrixWorld).invert().premultiply(this.sunVP);
     (u.uSunView.value as THREE.Vector3).copy(u.uSun.value as THREE.Vector3).transformDirection(this.camera.matrixWorldInverse);
     const close = clamp((70 - this.pose.dist) / 50, 0, 1);
-    u.uEdge.value = 0.35 + this.pose.dist * 0.011 + close * 0.7;
+    // from far off, only the big shapes get an outline, and a lighter one
+    u.uEdge.value = 0.35 + this.pose.dist * 0.019 + close * 0.7;
+    u.uInkDepth.value = 0.65 + 0.35 * close;
     u.uFarA.value = this.pose.dist * 0.95;
     u.uFarB.value = this.pose.dist * 0.95 + 170;
-    (u.uEye.value as THREE.Vector3).copy(this.camera.position);
     u.uClear.value = close * this.pose.dist * 0.76;
     u.uSink.value = close * 0.22;
-    u.uPix.value = this.pose.dist > 60 ? 1 : 2;
+    u.uPix.value = Math.max(1, Math.round((this.pose.dist > 60 ? 1.6 : 3.2) / this.px));
     this.renderer.setRenderTarget(this.target);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);

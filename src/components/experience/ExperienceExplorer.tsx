@@ -317,22 +317,16 @@ export default function ExperienceExplorer({
           )}
         </article>
         <figure key={project.id} className="xp-view xp-plate">
-          <figcaption className="xp-plate-cap">A sketch of the work. Try it out.</figcaption>
+          {cat.id === "ibm" && <figcaption className="xp-plate-cap">A sketch of the work. Try it out.</figcaption>}
           {project.view()}
         </figure>
       </div>
 
-      <div className="xp-hint">
-        The address bar follows along, so you can share a link straight to any project.
-        {onPlainText && (
-          <>
-            {" "}Prefer plain text?{" "}
-            <button type="button" className="xp-textbtn" onClick={onPlainText}>
-              Read it as a resume
-            </button>
-          </>
-        )}
-      </div>
+      {onPlainText && (
+        <button type="button" className="xp-textbtn xp-end" onClick={onPlainText}>
+          Read it as a resume
+        </button>
+      )}
     </div>
   );
 }
