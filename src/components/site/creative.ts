@@ -55,9 +55,9 @@ export const VIDEOS: CreativeVideo[] = [
 export const ART: CreativeArt[] = [
   { title: "Sleeping cat", src: "/creative/sleeping-cat.webp", aspect: 0.828, medium: "Drawing on canvas", alt: "A striped cat asleep with its chin on one paw" },
   { title: "Under one umbrella", src: "/creative/under-one-umbrella.webp", aspect: 0.631, medium: "Pencil", alt: "A couple seen from behind, arms around each other under an umbrella, reflected in the wet ground" },
-  { title: "Man in glasses", src: "/creative/man-in-glasses.webp", aspect: 0.723, medium: "Pencil", alt: "Portrait of a man with swept-up hair, a goatee and tinted glasses" },
+  { title: "Tony Stark", src: "/creative/tony-stark.webp", aspect: 0.723, medium: "Pencil", alt: "Portrait of Tony Stark with swept-up hair, a goatee and tinted glasses" },
   { title: "Itachi", src: "/creative/itachi.webp", aspect: 0.643, medium: "Ink and pencil", alt: "A crow with a red eye in front of a full moon, a crouching ninja's silhouette and half of Itachi's face" },
-  { title: "Man with an eyepatch", src: "/creative/eyepatch.webp", aspect: 0.75, medium: "Pencil", alt: "Portrait of a bearded man with an eyepatch, looking over his shoulder" },
+  { title: "Thor", src: "/creative/thor.webp", aspect: 0.75, medium: "Pencil", alt: "Portrait of Thor, bearded and wearing an eyepatch, looking over his shoulder" },
   { title: "Rem", src: "/creative/rem.webp", aspect: 1.34, medium: "Pencil", alt: "Rem, with short hair, a flower ribbon and a frilled headband" },
   { title: "Killua", src: "/creative/killua.webp", aspect: 1.369, medium: "Pencil", alt: "Killua, with spiky hair and a high collar, smiling slightly" },
   { title: "Batman", src: "/creative/batman.webp", aspect: 0.713, medium: "Ink", alt: "Batman from the chest up, half in shadow" },
