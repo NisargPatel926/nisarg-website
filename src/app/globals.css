@@ -307,7 +307,7 @@ body {
 }
 :root[data-time="night"] {
   --ink: #f4f0ff;
-  --ink-soft: rgba(233, 230, 252, 0.86);
+  --ink-soft: rgba(238, 235, 254, 0.96);
   --veil: 20, 24, 58;
 }
 .stage {
@@ -582,13 +582,22 @@ body {
   outline-offset: 2px;
 }
 .look-hint {
-  padding: 0 0.6rem;
+  padding: 0.62rem 1rem;
+  border-radius: 999px;
   font-size: 0.86rem;
-  color: var(--ink);
+  line-height: 1.25rem;
+  color: #fdf5ea;
+  background: rgba(42, 31, 61, 0.78);
 }
 
 @media (max-width: 420px) {
   .forest-sound span {
+    display: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .look-hint {
     display: none;
   }
 }

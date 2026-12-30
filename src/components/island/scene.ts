@@ -20,19 +20,24 @@ interface Head {
   rivers: number[][];
   falls: number[][];
 }
-export interface IslandModel { head: Head; buf: ArrayBuffer; base: number }
+export interface IslandModel { head: Head; buf: ArrayBuffer; base: number; clouds: ArrayBuffer }
 
-export async function loadIsland(url: string, signal?: AbortSignal): Promise<IslandModel> {
+async function unpack(url: string, signal?: AbortSignal) {
   const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`island: ${res.status}`);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
   let raw = await res.arrayBuffer();
   const magic = new Uint8Array(raw, 0, 2);
   // some hosts unpack .gz on the way out, some don't
   if (magic[0] === 0x1f && magic[1] === 0x8b) {
     raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   }
+  return raw;
+}
+
+export async function loadIsland(island: string, sky: string, signal?: AbortSignal): Promise<IslandModel> {
+  const [raw, clouds] = await Promise.all([unpack(island, signal), unpack(sky, signal)]);
   const n = new DataView(raw).getUint32(0, true);
-  return { head: JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n))), buf: raw, base: 4 + n };
+  return { clouds, head: JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 4, n))), buf: raw, base: 4 + n };
 }
 
 /** Where the camera is: looking at a point from a distance, an angle around it and an angle above it. */
@@ -72,6 +77,9 @@ export class IslandScene {
   private post = new THREE.Scene();
   private target: THREE.WebGLRenderTarget;
   private shadow: THREE.WebGLRenderTarget;
+  /** The clouds, drawn on their own at a fraction of the size. */
+  private sky = new THREE.Scene();
+  private skyTarget: THREE.WebGLRenderTarget;
   private sunCam = new THREE.OrthographicCamera(-44, 44, 44, -44, 1, 190);
   private sunVP = new THREE.Matrix4();
   private u: Record<string, THREE.IUniform>;
@@ -81,6 +89,8 @@ export class IslandScene {
   private px = 1;
   /** 2 on machines that can't keep up: a quarter of the pixels. */
   private coarse = 1;
+  /** Whether to draw the clouds smaller: the first thing to give when a machine is busy. */
+  private light = false;
   private raf = 0;
   private last = 0;
   private t = 0;
@@ -124,7 +134,28 @@ export class IslandScene {
     ramps.needsUpdate = true;
     this.shadow = new THREE.WebGLRenderTarget(2048, 2048, { depthTexture: new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType) });
     this.target = new THREE.WebGLRenderTarget(4, 4, { depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, samples: 4 });
-    this.disposables.push(ramps, this.shadow, this.target);
+    this.skyTarget = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.disposables.push(ramps, this.shadow, this.target, this.skyTarget);
+
+    // three small volumes, one after another: see blender/clouds.py
+    const cv = new DataView(model.clouds);
+    const [N, H, M] = [0, 4, 8].map((o) => cv.getUint32(o, true));
+    const box = new THREE.Vector3(...([16, 20, 24].map((o) => cv.getFloat32(o, true)) as [number, number, number]));
+    let from = 32;
+    const volume = (w: number, h: number, d: number, repeat = false) => {
+      const t = new THREE.Data3DTexture(new Uint8Array(model.clouds, from, w * h * d), w, h, d);
+      from += w * h * d;
+      t.format = THREE.RedFormat;
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.wrapS = t.wrapT = t.wrapR = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+      t.unpackAlignment = 1;
+      t.needsUpdate = true;
+      this.disposables.push(t);
+      return t;
+    };
+    const shape = volume(N, N, H);
+    const light = volume(N / 2, N / 2, H / 2);
+    const billow = volume(M, M, M, true);
 
     const val = <T,>(value: T) => ({ value });
     this.u = {
@@ -133,7 +164,6 @@ export class IslandScene {
       uShadow: val(this.shadow.depthTexture),
       uShadowMat: val(new THREE.Matrix4()),
       uSun: val(new THREE.Vector3()),
-      uSunView: val(new THREE.Vector3()),
       uTint: val(new THREE.Vector3(1, 1, 1)),
       uContrast: val(1),
       uLamps: val(0),
@@ -154,8 +184,12 @@ export class IslandScene {
       uAt: val(new THREE.Vector3()),
       uDist: val(100),
       uSmoke: val(new THREE.Vector3(...(this.head.smoke as [number, number, number]))),
-      uFarA: val(90),
-      uFarB: val(230),
+      uShape: val(shape),
+      uLight: val(light),
+      uBillow: val(billow),
+      uBox: val(box),
+      uClouds: val(this.skyTarget.texture),
+      uSize: val(new THREE.Vector2(1, 1)),
       uPix: val(2),
       uColor: val(this.target.texture),
       uDepth: val(this.target.depthTexture),
@@ -228,6 +262,7 @@ export class IslandScene {
     this.scene.add(this.island);
     const screen = new THREE.PlaneGeometry(2, 2);
     add(screen, this.mat(S.skyVert, S.skyFrag, {}, { depthWrite: false, depthTest: false }), this.scene, -1);
+    add(screen, this.mat(S.cloudVert, S.cloudFrag, {}, { depthWrite: false, depthTest: false }), this.sky);
     add(screen, this.mat(S.screenVert, S.postFrag, {}, { depthWrite: false, depthTest: false }), this.post);
 
     // the same sky every visit
@@ -237,63 +272,23 @@ export class IslandScene {
 
     const puffs: number[] = [];
     const info: number[] = [];
-    const ups: number[] = [];
-    const bank = (x: number, y: number, z: number, size: number, n: number, speed: number) => {
-      const way = rnd() * Math.PI * 2;
-      const cos = Math.cos(way);
-      const sin = Math.sin(way);
-      for (let i = 0; i < n; i++) {
-        // small puffs heaped into a dome with a flat bottom
-        const u = r2(-1, 1);
-        const dome = Math.sqrt(1 - u * u) * (0.75 + 0.25 * Math.sin(u * 7 + x));
-        const v = Math.pow(rnd(), 0.8) * dome;
-        const r = size * r2(0.15, 0.3) * (1.15 - 0.4 * v);
-        const along = u * size * 1.7;
-        const across = r2(-0.75, 0.75) * dome * (1 - 0.6 * v) * size;
-        puffs.push(x + along * cos - across * sin, y + v * size * 0.8, z + along * sin + across * cos, r);
-        info.push(speed, rnd(), 0);
-        ups.push(v);
-      }
-    };
-    // a sea of cloud far below on every side, then a few loose ones up high and up close
-    const around = (n: number, r0: number, r1: number, y0: number, y1: number, s0: number, s1: number, puffsEach: number, speed: number) => {
-      for (let i = 0; i < n; i++) {
-        // spread evenly, the way seeds sit in a sunflower
-        const a = i * 2.39996 + rnd() * 0.5;
-        const r = Math.sqrt(lerp(r0 * r0, r1 * r1, (i + rnd()) / n));
-        bank(Math.sin(a) * r, r2(y0, y1), Math.cos(a) * r, r2(s0, s1), puffsEach, speed);
-      }
-    };
-    around(150, 0, 185, -57, -47, 10, 19, 30, 0.003);
-    around(13, 135, 175, -4, 26, 7, 13, 24, 0.002);
-    around(8, 30, 42, -31, -26, 4, 6, 24, 0.006);
     for (let i = 0; i < 9; i++) {
       puffs.push(0, 0, 0, 1);
-      info.push(0, i / 9, 1);
-      ups.push(0.5);
+      info.push(i / 9, 1);
     }
     // mist where the falls let go
     for (const [x, z, hw] of head.falls)
       for (let i = 0; i < 12; i++) {
-        puffs.push(x * 1.09 + r2(-1.3, 1.3) * hw, -r2(22, 29), z * 1.09 + r2(-1.3, 1.3) * hw, r2(1.2, 2.6));
-        info.push(0, rnd(), 2);
-        ups.push(0.9);
+        puffs.push(x * 1.09 + r2(-1.3, 1.3) * hw, -r2(22, 29), z * 1.09 + r2(-1.3, 1.3) * hw, r2(1.4, 3));
+        info.push(rnd(), 2);
       }
-    // clouds first, then the falls, then smoke and mist over both
-    const soft = 9 + head.falls.length * 12;
-    const hard = ups.length - soft;
-    const discs = (from: number, n: number, material: THREE.Material, order: number) => {
-      const g = new THREE.InstancedBufferGeometry();
-      g.setAttribute("position", screen.getAttribute("position"));
-      g.setIndex(screen.getIndex());
-      g.setAttribute("iPuff", new THREE.InstancedBufferAttribute(new Float32Array(puffs.slice(from * 4, (from + n) * 4)), 4));
-      g.setAttribute("iInfo", new THREE.InstancedBufferAttribute(new Float32Array(info.slice(from * 3, (from + n) * 3)), 3));
-      g.setAttribute("iUp", new THREE.InstancedBufferAttribute(new Float32Array(ups.slice(from, from + n)), 1));
-      g.instanceCount = n;
-      add(g, material, this.scene, order);
-    };
-    discs(0, hard, this.mat(S.puffVert, S.puffFrag, {}, SOFT), 1);
-    discs(hard, soft, this.mat(S.puffVert, S.puffFrag, {}, { ...SOFT, depthWrite: false }), 3);
+    const soft = new THREE.InstancedBufferGeometry();
+    soft.setAttribute("position", screen.getAttribute("position"));
+    soft.setIndex(screen.getIndex());
+    soft.setAttribute("iPuff", new THREE.InstancedBufferAttribute(new Float32Array(puffs), 4));
+    soft.setAttribute("iInfo", new THREE.InstancedBufferAttribute(new Float32Array(info), 2));
+    soft.instanceCount = info.length / 2;
+    add(soft, this.mat(S.puffVert, S.puffFrag, {}, { ...SOFT, depthWrite: false }), this.scene, 3);
 
     // petals over spring, fireflies in summer, leaves in autumn, snow in winter
     const mp: number[] = [];
@@ -603,6 +598,10 @@ export class IslandScene {
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h, false);
     this.target.setSize(w, h);
+    (this.u.uSize.value as THREE.Vector2).set(w, h);
+    // soft things need far fewer pixels
+    const less = Math.min(0.5, Math.sqrt((this.coarse > 1 ? 5e4 : this.light ? 1.3e5 : 3.4e5) / (w * h)));
+    this.skyTarget.setSize(Math.ceil(w * less), Math.ceil(h * less));
     this.to = this.focus < 0 ? this.home() : this.landing(this.focus);
     if (this.flight.t >= 1) {
       // a phone's address bar sliding away shouldn't undo where the visitor has got to
@@ -645,6 +644,11 @@ export class IslandScene {
     const gap = now - this.last;
     // moving: every frame.  drifting: 30 a second.  behind the panel: 12.
     const busy = this.flight.t < 1 || !!this.goal || Math.abs(this.turn.az) + Math.abs(this.turn.el) > 0.03 || this.rise > 0.01;
+    if (this.cost > 25 && !this.light && this.t > 1) {
+      this.light = true;
+      this.cost = 20;
+      this.resize();
+    }
     if (this.cost > 42 && this.coarse === 1 && this.t > 1) {
       this.coarse = 2;
       this.cost = 30;
@@ -713,16 +717,15 @@ export class IslandScene {
       this.shadowDirty = false;
     }
     (u.uShadowMat.value as THREE.Matrix4).copy(this.island.matrixWorld).invert().premultiply(this.sunVP);
-    (u.uSunView.value as THREE.Vector3).copy(u.uSun.value as THREE.Vector3).transformDirection(this.camera.matrixWorldInverse);
     const close = clamp((70 - this.pose.dist) / 50, 0, 1);
     // from far off, only the big shapes get an outline, and a lighter one
     u.uEdge.value = 0.35 + this.pose.dist * 0.019 + close * 0.7;
     u.uInkDepth.value = 0.65 + 0.35 * close;
-    u.uFarA.value = this.pose.dist * 0.95;
-    u.uFarB.value = this.pose.dist * 0.95 + 170;
     u.uClear.value = close * this.pose.dist * 0.76;
     u.uSink.value = close * 0.22;
     u.uPix.value = Math.max(1, Math.round((this.pose.dist > 60 ? 1.6 : 3.2) / this.px));
+    this.renderer.setRenderTarget(this.skyTarget);
+    this.renderer.render(this.sky, this.flat);
     this.renderer.setRenderTarget(this.target);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);

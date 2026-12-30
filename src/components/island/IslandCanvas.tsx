@@ -68,7 +68,7 @@ export default function IslandCanvas({
     (async () => {
       try {
         const { IslandScene, loadIsland } = await import("./scene");
-        const model = await loadIsland(asset("/island.bin.gz"), stop.signal);
+        const model = await loadIsland(asset("/island.bin.gz"), asset("/clouds.bin.gz"), stop.signal);
         if (stop.signal.aborted) return;
         scene = new IslandScene(canvas, model, {
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,

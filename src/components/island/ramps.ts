@@ -49,7 +49,7 @@ export interface Mood {
 export const MOODS: Record<TimeOfDay, Mood> = {
   day: {
     sky: "7d8fc6 939fce afb0d3 cdbfd2 e8cdc8 f7dcbf fdebcb",
-    cloud: "9a86b0 b89dbc d6b6c2 f0cfc6 fde6d2 fffaf0",
+    cloud: "7c84b4 9a9fc9 bdbbda dccfde f3e4e1 fffaf2",
     tint: [1, 1, 1],
     sun: [-0.6, 0.66, 0.45],
     contrast: 1,
@@ -57,7 +57,7 @@ export const MOODS: Record<TimeOfDay, Mood> = {
   },
   golden: {
     sky: "5a5c98 7e6ba3 aa7da3 d5929a f2ad8a fcc97f ffe39a",
-    cloud: "775a86 a06c8b cb8389 eea283 fcc789 ffecb8",
+    cloud: "6a5c8e 94709a c48a9c eba993 fccfa0 fff0cf",
     tint: [1.04, 0.9, 0.8],
     sun: [-0.78, 0.42, 0.42],
     contrast: 1.12,
@@ -65,7 +65,7 @@ export const MOODS: Record<TimeOfDay, Mood> = {
   },
   night: {
     sky: "141a3c 1b2450 263263 354377 48578b 5f6f9f 7c8ab2",
-    cloud: "28305c 364273 4b598c 6878a6 8d9dc2 bccae2",
+    cloud: "171d42 222c56 323f6f 475788 6072a2 8b9bc2",
     tint: [0.5, 0.58, 0.9],
     sun: [-0.45, 0.75, 0.42],
     contrast: 0.85,
