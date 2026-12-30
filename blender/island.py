@@ -187,6 +187,15 @@ scatter(SPRING, 70, .8, lambda x, y: plant(pk('flower'), x, y, random.uniform(.9
 scatter(SUMMER, 30, .9, lambda x, y: plant(pk('flower'), x, y, random.uniform(.8, 1.2)), .6, .3, False)
 for g, rp in ((SPRING, 'springGrass'), (SUMMER, 'summerGrass'), (AUTUMN, 'gold')): scatter(g, 120, .6, lambda x, y: plant(pk('tuft'), x, y, random.uniform(.8, 1.5), R[rp]), .5, .15, False)
 
+# the open-air gallery beside the cabin: where it stands, which way it faces, and the lawn in front of it
+GAL, GAL_H = (-19.4, -13.4), .05
+def in_gallery(x, y):
+    dx, dy = x - GAL[0], y - GAL[1]; return dx * math.cos(GAL_H) + dy * math.sin(GAL_H), -dx * math.sin(GAL_H) + dy * math.cos(GAL_H)
+def cleared(v, x, y):
+    lx, ly = in_gallery(x, y); low = v in idx['tuft'] + idx['flower']
+    return (abs(lx) < (6.4 if low else 7.4) and (-4.0 if low else -4.4) < ly < (.5 if low else 2.3)) or (not low and abs(lx) < 6.3 and -14 < ly < 0)
+I = [i for i in I if i[0] in idx['chunk'] or not cleared(i[0], i[1], i[2])]
+
 for x, y, z, k in ((-34.5, -6, -5, 1.9), (-31, -13, -12, 1.0), (33.5, 3, -4, 1.7), (30, -13, -13, 2.3), (34.5, -7, -9, .9), (-22, -23, -16, 1.4), (11, -29, -17, 1.0), (24, -23, -19, 1.2), (-36.5, 3, -11, .8)): I.append((random.choice(idx['chunk']), x, y, z, random.uniform(0, 6.28), k, 255, 5))
 
 # ---- the ground -----------------------------------------------------------------------------------------------
@@ -202,6 +211,7 @@ def seg_d(x, y, a, b):
 pd = np.full(X.shape, 99.0)
 for bx, by, _, i in BR:
     for g in {0: (AUTUMN, WINTER), 1: (AUTUMN, SUMMER), 2: (SUMMER, SPRING), 3: (SPRING, WINTER)}[i]: pd = np.minimum(pd, seg_d(X, Y, (bx, by), (LAND[g][0], LAND[g][1] - 1.6)))
+pd = np.minimum(pd, seg_d(X, Y, (LAND[AUTUMN][0] - .6, LAND[AUTUMN][1] - 2.6), (GAL[0] + 4.2, GAL[1] - 4.6))); pd = np.minimum(pd, seg_d(X, Y, (GAL[0] + 4.2, GAL[1] - 4.6), (GAL[0], GAL[1] - 4.7)))
 path = (pd + .35 * wob(X, Y, 1.1, 20) < .62) & (D > .25)
 gr = np.where(path & (G != WINTER), R['path'], gr); gr = np.where((D < .18) & (G != WINTER), R['path'], gr); gr = np.where(D < -.35, R['stone'], gr)
 sh = 128 + 22 * wob(X, Y, .9, 6) + 12 * wob(X, Y, 3.1, 14) - np.where(path & (G == WINTER), 34, 0)
@@ -314,7 +324,46 @@ def fence(x, y, a, n):
         o = (px, py, g1(height, px, py)); box((0, 0, .4), (.14, .14, .95), 'wood', AUTUMN, 110, o, a)
         if j < n - 1:
             for z in (.35, .65): box((.52, 0, z), (1.05, .07, .1), 'wood', AUTUMN, 140, o, a)
-fence(LAND[AUTUMN][0] - 5.6, LAND[AUTUMN][1] - 3.6, -.5, 5); fence(LAND[AUTUMN][0] + 3.2, LAND[AUTUMN][1] + 1.6, .5, 4)
+fence(LAND[AUTUMN][0] + 3.2, LAND[AUTUMN][1] + 1.6, .5, 4)
+
+def gallery():
+    """Creative: three timber walls under a shingled roof, on a deck, strung with lights. The page hangs the pictures."""
+    g = AUTUMN; hs = [g1(height, GAL[0] + a, GAL[1] + b) for a in (-5, 0, 5) for b in (-3.4, 0)]; o = np.array([*GAL, max(hs) + .14])
+    def b(p, s, r, sh=128, rx=0, ry=0, at=(0, 0), t=0.0): W.add(rot(rot(rot(CUBE * np.array(s), rx, ry) + np.array(p), 0, 0, t) + [*at, 0], 0, 0, GAL_H) + o, CQ, R[r], sh, g, 0, flat=True)
+    for j in range(13): b((0, .35 - j * .3, -.06), (12.2 - .12 * (j % 2), .28, .12), 'wood', 134 + 14 * (j % 2))
+    for x in (-5.8, -2.9, 0, 2.9, 5.8):
+        for y in (-3.1, .2): b((x, y, -.7), (.3, .3, 1.2), 'bark', 120)
+    b((0, -3.3, -.24), (12.1, .1, .26), 'bark', 112)
+    for j in range(2): b((0, -3.62 - j * .34, -.2 - j * .16), (3.4, .36, .12), 'wood', 122 + 16 * j)
+    A, wc, wl = math.radians(24), 3.9, 4.2; hx = wc / 2; ca, sa = math.cos(A), math.sin(A); slots = []
+    walls = [((0, 0), 0.0, wc), ((-hx - ca * wl / 2, -sa * wl / 2), A, wl), ((hx + ca * wl / 2, -sa * wl / 2), -A, wl)]
+    for at, t, w in walls:
+        f = lambda p, s, r, sh=128, rx=0, ry=0: b(p, s, r, sh, rx, ry, at, t)
+        for j in range(8): f((0, 0, .53 + j * .35), (w, .12, .345), 'letter', 92 + 8 * (j % 2))
+        f((0, 0, .18), (w + .04, .2, .36), 'wood', 118); f((0, 0, 3.24), (w + .04, .2, .2), 'wood', 130)
+        for x in (-w / 2, 0, w / 2): f((x, .12, 1.7), (.16, .14, 3.3), 'wood', 104)
+        for j in range(3): f((0, -.42 + j * .36, 3.44 + j * .13), (w + .34, .42, .1), 'roof', 116 + 18 * (j % 2), .35)
+        for x, j, k in ((-w * .3, 0, .42), (w * .22, 2, .6), (w * .36, 1, .3)): f((x, -.42 + j * .36, 3.475 + j * .13), (k, .3, .07), 'moss', 128, .35)
+    for x in (-hx, hx): b((x, -.06, 1.75), (.22, .22, 3.5), 'wood', 138)
+    for s in (-1, 1): b((s * (hx + ca * wl), -sa * wl - .02, 1.75), (.22, .22, 3.5), 'wood', 138)
+    # lights strung from poles at the front of the deck
+    P = [(-5.9, -3.15, 4.35), (-hx, -.5, 3.95), (hx, -.5, 3.95), (5.9, -3.15, 4.35)]
+    for s in (0, 3): b((P[s][0], P[s][1], 2.1), (.14, .14, 4.4), 'wood', 112)
+    for p, q, dip, n in ((P[0], P[1], .5, 7), (P[1], P[2], .38, 6), (P[2], P[3], .5, 7), (P[0], P[3], .9, 14)):
+        p, q = np.array(p), np.array(q); u = np.linspace(0, 1, 13)[:, None]; L = p + (q - p) * u - np.array([0, 0, dip]) * 4 * u * (1 - u); V, Q = tube(rot(L, 0, 0, GAL_H) + o, np.full(13, .018), 3); W.add(V, Q, R['iron'], 128, g, 0)
+        for j in range(1, n): v = j / n; c = p + (q - p) * v - np.array([0, 0, dip]) * 4 * v * (1 - v); b(c - [0, 0, .06], (.05, .05, .08), 'iron', 120); b(c - [0, 0, .16], (.13, .13, .16), 'glow', 178)
+    # a bench to look from, pots by the corners, paints left out
+    b((0, -2.55, .44), (2.1, .46, .1), 'wood', 150)
+    for x in (-.85, .85): b((x, -2.55, .2), (.12, .38, .4), 'wood', 108)
+    for x, y, z in ((-5.55, -2.5, .0), (5.55, -2.5, .0)):
+        b((x, y, .22), (.52, .52, .44), 'roof', 140); b((x, y, .46), (.62, .62, .1), 'roof', 160); q = rot(np.array([[x, y, 0]]), 0, 0, GAL_H)[0] + o; I.append((pk('bush'), q[0], q[1], q[2] + .42, 1.0, .62, R['red' if x < 0 else 'gold'], g))
+    for x, y, r, k in ((3.9, -2.9, 'red', .2), (4.2, -2.75, 'gold', .17), (4.0, -2.6, 'water' if 'water' in R else 'pine', .15)): b((x, y, k * .6), (k, k, k * 1.2), 'iron', 150); b((x, y, k * 1.22), (k * .8, k * .8, .03), r, 170)
+    # where pictures can hang: the big screen, then left to right.  x, y, z of the middle, which way it faces, most width and height
+    for i, x, z, w, h in ((0, 0, 1.78, 2.95, 2.1), (1, -1.24, 1.78, 1.3, 1.62), (1, .22, 2.42, .84, .98), (1, .22, 1.1, .84, .98), (1, 1.42, 2.42, .84, .98), (1, 1.42, 1.1, .84, .98),
+                               (2, -1.24, 2.38, 1.24, .92), (2, -1.24, 1.14, 1.24, .92), (2, .14, 1.78, .98, 1.32), (2, 1.4, 1.78, .98, 1.32)):
+        at, t, _ = walls[i]; q = rot(rot(np.array([[x, -.06, z]]), 0, 0, t) + [*at, 0], 0, 0, GAL_H)[0] + o; slots.append([round(float(v), 3) for v in (q[0], q[2], -q[1], t + GAL_H, w, h)])
+    return dict(at=[round(float(v), 3) for v in (o[0], o[2], -o[1])], turn=GAL_H, slots=slots)
+GALLERY = gallery()
 
 # ---- water: the pond and rivers, then the falls -------------------------------------------------------------------
 WM = dict(p=[], a=[], t=[]); st = .55; gx = np.arange(-34, 34, st); GX, GY = np.meshgrid(gx, gx); ok = (water_d(GX, GY) < .75) & (rim(GX, GY) > -.7); cell = ok[:-1, :-1] & ok[1:, :-1] & ok[:-1, 1:] & ok[1:, 1:]; used = np.zeros(GX.shape, bool)
@@ -370,6 +419,7 @@ for v in range(len(flat)):
 head['water'] = dict(pos=put(np.rint(yup(WP) / 64 * 32767), 'i2'), att=put(np.stack([WA[:, 0], WA[:, 1], np.where(WA[:, 3] > 0, WA[:, 2], -WA[:, 2]), WA[:, 3]], 1), 'f4'), idx=put(WT.ravel(), 'u2'), verts=len(WP))
 v3 = lambda p: [round(float(p[0]), 3), round(float(p[2]), 3), round(-float(p[1]), 3)]
 head['land'] = [v3((*LAND[g], g1(height, *LAND[g]))) for g in range(4)]; head['smoke'], head['fire'], head['lamp'] = v3(SMOKE), v3(FIRE), v3(LAMP)
+head['gallery'] = GALLERY
 head['falls'] = [[round(f[0], 2), round(-f[1], 2), round(f[2], 2)] for f in FALLS]; head['pond'] = [float(C[0]), -float(C[1])]; head['rivers'] = [[math.radians(a), p] for a, p in RIVERS]
 j = json.dumps(head).encode(); j += b' ' * (-len(j) % 4); raw = len(j).to_bytes(4, 'little') + j + bytes(buf)
 with open(OUT, 'wb') as f: f.write(gzip.compress(raw, 9, mtime=0))

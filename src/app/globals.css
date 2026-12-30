@@ -1045,6 +1045,251 @@ body {
   outline-offset: 5px;
 }
 
+/* ---------- creative: the open-air gallery ---------- */
+.gl {
+  display: block;
+  padding: 0;
+  outline: none;
+  touch-action: pan-y pinch-zoom;
+  color: var(--ink);
+  animation: gl-in 0.3s ease-out;
+}
+@keyframes gl-in {
+  from {
+    opacity: 0;
+  }
+}
+body:has(.gl) .forest-sound {
+  z-index: 31;
+}
+.gl-bar {
+  position: absolute;
+  z-index: 3;
+  top: clamp(0.8rem, 3vh, 1.8rem);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.15rem 0.9rem 0.55rem 0.8rem;
+  background:
+    linear-gradient(180deg, var(--wood-hi) 0 4px, transparent 4px calc(100% - 4px), var(--line) calc(100% - 4px)),
+    var(--wood-lo);
+  box-shadow:
+    0 -4px 0 var(--line),
+    -4px 0 0 var(--line),
+    4px 0 0 var(--line);
+}
+.gl-bar .pn-close {
+  position: static;
+  flex: none;
+  margin-top: 5px;
+}
+.gl-spot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.gl-spot > svg {
+  width: clamp(28px, 22%, 60px);
+  height: auto;
+  transition: scale 0.25s;
+}
+.gl-spot:hover > svg {
+  scale: 1.1;
+}
+.gl-spot:focus-visible {
+  outline: 4px solid #fff3d4;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 11px var(--line);
+}
+.gl-tag {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 10px);
+  left: 50%;
+  translate: -50% -4px;
+  padding: 0.22rem 0.65rem 0.3rem;
+  white-space: nowrap;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow:
+    0 -3px 0 var(--line),
+    0 3px 0 var(--line),
+    -3px 0 0 var(--line),
+    3px 0 0 var(--line);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s, translate 0.15s;
+}
+.gl-spot:hover .gl-tag,
+.gl-spot:focus-visible .gl-tag {
+  opacity: 1;
+  translate: -50% 0;
+}
+.gl.is-near .gl-wall {
+  opacity: 0;
+}
+.gl-wall {
+  transition: opacity 0.2s;
+}
+/* the real picture or player, exactly over the one on the wall */
+.gl-lens {
+  position: absolute;
+  z-index: 1;
+  opacity: 0;
+}
+.gl-lens.is-in {
+  /* just short of solid: at 1, Chrome can leave a strip of the island unpainted beside an embedded player */
+  opacity: 0.999;
+  transition: opacity 0.35s ease-out;
+}
+.gl-lens > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+}
+.gl-card {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: clamp(1rem, 3.5vh, 2rem);
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem 1.2rem 0.85rem;
+  text-align: center;
+  background: var(--paper);
+  box-shadow:
+    0 -4px 0 var(--line),
+    0 4px 0 var(--line),
+    -4px 0 0 var(--line),
+    4px 0 0 var(--line),
+    0 10px 0 -1px rgba(42, 31, 61, 0.28);
+}
+.gl-words {
+  min-width: min(17rem, 50vw);
+}
+.gl-lead {
+  font-weight: 550;
+}
+.gl-name {
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.gl-note {
+  margin-top: 0.1rem;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--soft);
+  text-wrap: balance;
+}
+.gl-tall {
+  display: none;
+}
+/* a tall screen shows part of the wall at a time */
+@media (max-aspect-ratio: 1/1) {
+  .gl-tall {
+    display: block;
+  }
+  .gl-wide {
+    display: none;
+  }
+}
+.gl-back {
+  margin-top: 0.3rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--deep);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.gl-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  color: #fff3d4;
+  background: var(--plank);
+  box-shadow:
+    inset 0 3px 0 var(--wood-hi),
+    0 -3px 0 var(--line),
+    0 3px 0 var(--line),
+    -3px 0 0 var(--line),
+    3px 0 0 var(--line);
+  cursor: pointer;
+}
+.gl-step:hover {
+  background: var(--wood-hover);
+}
+.gl-step:focus-visible,
+.gl-back:focus-visible {
+  outline: 3px solid var(--deep);
+  outline-offset: 5px;
+}
+/* a phone on its side: one slim line, so the picture gets the height */
+@media (max-height: 520px) {
+  .gl-bar {
+    top: 0.5rem;
+  }
+  .gl-card {
+    bottom: 0.7rem;
+    padding: 0.3rem 0.7rem 0.4rem;
+  }
+  .gl-words {
+    display: flex;
+    align-items: baseline;
+    gap: 0.9rem;
+    min-width: 0;
+  }
+  .gl-name {
+    font-size: 1.15rem;
+    white-space: nowrap;
+  }
+  .gl-note,
+  .gl-back {
+    margin-top: 0;
+    font-size: 0.8rem;
+  }
+  .gl-back {
+    white-space: nowrap;
+  }
+  .gl-step {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+}
+@media (max-width: 719px) {
+  .gl-bar {
+    gap: 0.5rem;
+    padding-inline: 0.45rem;
+  }
+  .gl-card {
+    gap: 0.8rem;
+    padding-inline: 0.9rem;
+    /* clear of the sound button */
+    bottom: 4.2rem;
+  }
+  .gl-name {
+    font-size: 1.4rem;
+  }
+}
+
 /* ---------- creative: framed canvases ---------- */
 .cr-root section {
   margin-top: 1.5rem;

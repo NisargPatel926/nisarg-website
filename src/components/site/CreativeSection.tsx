@@ -1,26 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ART, CreativeArt, CreativeVideo, VIDEOS } from "./creative";
+import { ART, CreativeArt, CreativeVideo, VIDEOS, posterOf, sourceOf } from "./creative";
 import { asset } from "./journal";
 
-type Source =
-  | { kind: "youtube"; id: string }
-  | { kind: "vimeo"; id: string }
-  | { kind: "drive"; id: string }
-  | { kind: "file"; src: string };
-
-function sourceOf(url: string): Source {
-  const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/);
-  if (yt) return { kind: "youtube", id: yt[1] };
-  const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-  if (vm) return { kind: "vimeo", id: vm[1] };
-  const gd = url.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([\w-]{20,})/);
-  if (gd) return { kind: "drive", id: gd[1] };
-  return { kind: "file", src: asset(url) };
-}
-
-function PlayIcon() {
+export function PlayIcon() {
   return (
     <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
       <circle cx="24" cy="24" r="23" fill="rgba(31,24,51,0.6)" stroke="rgba(255,255,255,0.7)" strokeWidth="1.5" />
@@ -33,7 +17,7 @@ function PlayIcon() {
 function VideoCard({ v }: { v: CreativeVideo }) {
   const [playing, setPlaying] = useState(false);
   const src = sourceOf(v.url);
-  const poster = v.poster ? asset(v.poster) : src.kind === "youtube" ? `https://i.ytimg.com/vi/${src.id}/hqdefault.jpg` : undefined;
+  const poster = posterOf(v);
   return (
     <figure className="cr-video">
       {/* a framed canvas on the easel's ledge */}
@@ -91,6 +75,7 @@ function ArtPiece({ a }: { a: CreativeArt }) {
   );
 }
 
+/** The same pieces as a plain page, for browsers that can't draw the island. */
 export default function CreativeSection() {
   const empty = !VIDEOS.length && !ART.length;
   return (

@@ -2,11 +2,10 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ExperienceExplorer from "@/components/experience/ExperienceExplorer";
-import MorphIndicator from "@/components/nav/MorphIndicator";
-import SeasonIcon from "@/components/nav/SeasonIcon";
 import { HEROES, HeroId } from "@/components/forest/heroes";
 import { AboutSection, ContactSection, ResumeText } from "./content";
 import CreativeSection from "./CreativeSection";
+import SectionTabs from "./SectionTabs";
 
 export interface PanelState {
   id: HeroId;
@@ -68,7 +67,6 @@ export default function TreePanel({
   const ghostRef = useRef<HTMLDivElement>(null);
   const woodRef = useRef<HTMLDivElement>(null);
   const scrimRef = useRef<HTMLDivElement>(null);
-  const tabsRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -249,14 +247,9 @@ export default function TreePanel({
     settledRect.current = dialogRef.current?.getBoundingClientRect() ?? null;
   });
 
-  // a new section starts at the top, with its tab in view on narrow screens
+  // a new section starts at the top
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
-    const tabs = tabsRef.current;
-    const tab = tabs?.querySelector<HTMLElement>(`[data-morph-key="${state.id}"]`);
-    if (tabs && tab && tabs.scrollWidth > tabs.clientWidth) {
-      tabs.scrollTo({ left: tab.offsetLeft - (tabs.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
-    }
   }, [state.id, state.text]);
 
   // keep Tab inside the panel while it's open
@@ -320,24 +313,7 @@ export default function TreePanel({
             <h2 id="pn-title" className="sr-only">
               {hero.label}
             </h2>
-            <div className="pn-tabs" role="tablist" aria-label="Sections" ref={tabsRef}>
-              <MorphIndicator containerRef={tabsRef} activeKey={state.id} tone={hero.tone} nail />
-              {HEROES.map((h) => (
-                <button
-                  key={h.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={h.id === state.id}
-                  data-morph-key={h.id}
-                  className={`forest-nav-btn ${h.id === state.id ? "is-active" : ""}`}
-                  style={{ "--tone": h.tone } as React.CSSProperties}
-                  onClick={() => go(h.id)}
-                >
-                  <SeasonIcon season={h.season} />
-                  {h.label}
-                </button>
-              ))}
-            </div>
+            <SectionTabs active={state.id} onChange={go} />
           </div>
           <div className="pn-body forest-scroll" ref={bodyRef}>
             {state.id === "about" && <AboutSection onOpen={go} />}

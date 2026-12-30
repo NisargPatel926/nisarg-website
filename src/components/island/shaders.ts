@@ -138,6 +138,31 @@ void main() {
   o = vec4(c, 1.0);
 }`;
 
+/** The pictures on the gallery wall: their own colours, a little under the weather of the hour. */
+export const pictureVert = /* glsl */ `
+in vec2 spot;
+in float slot;
+uniform float uTime;
+out vec2 vUv; out float vHot;
+uniform float uSlot;
+void main() {
+  vUv = spot; vHot = abs(slot - uSlot) < 0.5 ? 1.0 : 0.0;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+export const pictureFrag = /* glsl */ `
+precision highp float;
+uniform sampler2D uPictures;
+uniform vec3 uTint;
+uniform vec4 uLift;
+uniform float uDim, uLamps;
+in vec2 vUv; in float vHot;
+out vec4 o;
+void main() {
+  vec3 c = texture(uPictures, vUv).rgb * mix(uTint, vec3(1.0), 0.3 + 0.5 * uLamps) * (1.0 + 0.14 * vHot);
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.55, 0.15))) * vec3(0.80, 0.78, 0.92), uDim * (1.0 - uLift.z) * 0.42);
+  o = vec4(c, 1.0);
+}`;
+
 export const waterVert = /* glsl */ `
 in vec4 att;    // on the flat: depth, flow x, flow z, 0.  On a fall: edge, across, drop, 1
 uniform float uScale;
