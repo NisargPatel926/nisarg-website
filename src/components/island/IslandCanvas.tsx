@@ -21,6 +21,7 @@ export function timeOfDay(now = new Date()): TimeOfDay {
 
 export default function IslandCanvas({
   onScene,
+  onFail,
   onFrame,
   onHover,
   onPick,
@@ -31,6 +32,8 @@ export default function IslandCanvas({
 }: {
   /** Hands the page the running island. */
   onScene: (scene: IslandScene | null) => void;
+  /** The island can't be drawn here. */
+  onFail: () => void;
   onFrame: () => void;
   /** The season under the cursor, or -1. */
   onHover: (season: number) => void;
@@ -51,8 +54,8 @@ export default function IslandCanvas({
   /** fingers (or the mouse button) currently down, by pointer id */
   const down = useRef(new Map<number, { x: number; y: number }>());
   const press = useRef<{ x: number; y: number; when: number; moved: boolean } | null>(null);
-  const cbs = useRef({ onScene, onFrame });
-  cbs.current = { onScene, onFrame };
+  const cbs = useRef({ onScene, onFail, onFrame });
+  cbs.current = { onScene, onFail, onFrame };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -86,6 +89,7 @@ export default function IslandCanvas({
         if (!stop.signal.aborted) {
           console.warn("The live island could not start.", e);
           setState("still");
+          cbs.current.onFail();
         }
       }
     })();

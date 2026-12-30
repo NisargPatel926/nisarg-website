@@ -19,7 +19,14 @@ interface Head {
   pond: number[];
   rivers: number[][];
   falls: number[][];
+  /** The open-air gallery: where it stands, which way it faces, and where pictures can hang (x, y, z, turn, width, height). */
+  gallery: { at: number[]; turn: number; slots: number[][] };
 }
+
+/** Something to hang in the gallery. */
+export interface Hanging { title: string; src?: string; aspect: number; screen: boolean }
+/** Space on the screen to leave clear, in CSS pixels. */
+export interface Margins { top: number; bottom: number; side: number }
 export interface IslandModel { head: Head; buf: ArrayBuffer; base: number; clouds: ArrayBuffer }
 
 async function unpack(url: string, signal?: AbortSignal) {
@@ -117,6 +124,20 @@ export class IslandScene {
   private cost = 16;
   private drew = 0;
   private ray = new THREE.Raycaster();
+  private hung: { slot: number[]; w: number; h: number }[] = [];
+  private list: Hanging[] = [];
+  private fetched = false;
+  private wood: THREE.ShaderMaterial | null = null;
+  private paper: THREE.ShaderMaterial | null = null;
+  private sheet: HTMLCanvasElement | null = null;
+  private gone = false;
+  private frames: THREE.Mesh | null = null;
+  private pictures: THREE.Mesh | null = null;
+  /** The picture being looked at, and the room left for it; -1 takes in the whole wall. */
+  private looking = -1;
+  private margins: Margins = { top: 0, bottom: 0, side: 0 };
+  /** 0 while the camera sways with the breeze and the cursor, 1 when it holds still in front of a picture. */
+  private steady = 0;
   private disposables: { dispose(): void }[] = [];
 
   constructor(
@@ -198,6 +219,8 @@ export class IslandScene {
       uEdge: val(1),
       uInkDepth: val(1),
       uEye: val(new THREE.Vector3()),
+      uPictures: val(null as THREE.Texture | null),
+      uSlot: val(-1),
       uClear: val(0),
     };
 
@@ -383,6 +406,7 @@ export class IslandScene {
   }
 
   private landing(i: number): Pose {
+    if (i === 2) return this.looking < 0 ? this.wall() : this.facing(this.looking);
     const [x, y, z] = this.head.land[i];
     const tall = this.W / this.H < 1;
     // on big screens the shorter panels sit to the right, so the landmark keeps the left
@@ -393,7 +417,9 @@ export class IslandScene {
   /** Fly to a season (0-3) or back out to the whole island (-1). */
   fly(i: number, { instant = false, done }: { instant?: boolean; done?: () => void } = {}) {
     this.focus = i;
+    this.looking = -1;
     this.quiet = false;
+    if (i === 2) this.fetchPictures();
     // however far the view has been turned, go back the short way around
     this.from = { ...this.pose, az: short(this.pose.az), el: short(this.pose.el) };
     this.turn.az = this.turn.el = 0;
@@ -410,6 +436,243 @@ export class IslandScene {
       this.draw(0);
       f?.();
     }
+  }
+
+  // ---- the gallery --------------------------------------------------------------------------------------------
+
+  /** Stand back far enough to take in the wall, or as much of it as a narrow screen can show. */
+  private wall(): Pose {
+    const [x, y, z] = this.head.gallery.at;
+    const a = this.W / this.H;
+    const half = Math.tan(THREE.MathUtils.degToRad(17));
+    const tall = a < 1;
+    const dist = tall ? clamp(5.6 / (2 * half * a), 13, 21) : clamp(14.2 / (2 * half * a), 12.6, 19);
+    // with room to spare, let the cabin in at the edge
+    return { x: x + (tall ? 0 : 0.15), y: y + (tall ? 1.5 : 1.75), z: z + 0.8, dist, az: this.head.gallery.turn + (tall ? 0 : 0.05), el: 0.13, fov: 34, sx: 0, sy: tall ? 0.01 : 0.03 };
+  }
+
+  /** Square on to a picture, as large as the room around it allows. */
+  private facing(k: number): Pose {
+    const { slot, w, h } = this.hung[k];
+    const m = this.margins;
+    const bw = this.W - m.side * 2;
+    const bh = Math.max(120, this.H - m.top - m.bottom);
+    const scale = Math.min(bw / (w + 0.34), bh / (h + 0.34));
+    const dist = this.H / (2 * Math.tan(THREE.MathUtils.degToRad(17)) * scale);
+    return { x: slot[0], y: slot[1], z: slot[2], dist: Math.max(1.4, dist), az: slot[3], el: 0, fov: 34, sx: 0, sy: (m.top + bh / 2) / this.H - 0.5 };
+  }
+
+  /** Step up to a picture, or back to the whole wall (-1). */
+  look(k: number, margins: Margins, done?: () => void) {
+    if (this.focus !== 2) return;
+    this.looking = this.hung[k] ? k : -1;
+    this.margins = margins;
+    this.quiet = false;
+    this.from = { ...this.pose };
+    this.to = this.landing(2);
+    this.flight = { t: 0, ms: this.opts.reducedMotion ? 0 : 900, done: done ?? null };
+    if (!this.flight.ms) {
+      this.pose = { ...this.to };
+      this.flight.t = 1;
+      this.flight.done = null;
+      this.draw(0);
+      done?.();
+    }
+  }
+
+  /** Walk along the wall, by this many pixels. Only goes as far as there is wall left to see. */
+  stroll(dx: number) {
+    if (this.focus !== 2 || this.looking >= 0 || this.flight.t < 1) return;
+    const seen = 2 * Math.tan(THREE.MathUtils.degToRad(17)) * this.pose.dist * (this.W / this.H);
+    const far = Math.max(0, (12.6 - seen) / 2);
+    const mid = this.wall();
+    const at = clamp(this.pose.x - mid.x - (dx / this.W) * seen, -far, far);
+    this.pose.x = mid.x + at;
+    if (this.opts.reducedMotion) this.draw(0);
+  }
+
+  /** Walk just far enough for a picture to be on the screen. */
+  reveal(k: number) {
+    if (!this.hung[k]) return;
+    const r = this.frame(k);
+    const gap = 16;
+    if (r.left < gap) this.stroll(gap - r.left);
+    else if (r.left + r.width > this.W - gap) this.stroll(this.W - gap - r.left - r.width);
+  }
+
+  /** Point at a picture (or at none, with -1). */
+  point(k: number) {
+    this.u.uSlot.value = k;
+    if (this.opts.reducedMotion) this.draw(0);
+  }
+
+  /** Where a picture is on the screen, in CSS pixels. */
+  frame(k: number) {
+    const { slot, w, h } = this.hung[k];
+    const c = Math.cos(slot[3]);
+    const s = Math.sin(slot[3]);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const p = new THREE.Vector3(slot[0] + (a * w * c) / 2 + s * 0.09, slot[1] + (b * h) / 2, slot[2] - (a * w * s) / 2 + c * 0.09)
+        .applyMatrix4(this.island.matrixWorld)
+        .project(this.camera);
+      xs.push((p.x * 0.5 + 0.5) * this.W);
+      ys.push((0.5 - p.y * 0.5) * this.H);
+    }
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  }
+
+  get places() {
+    return this.head.gallery.slots.length;
+  }
+
+  /** Put these up on the wall, in order: the big screen first, then left to right. */
+  hang(list: Hanging[]) {
+    const g = this.head.gallery;
+    this.list = list.slice(0, g.slots.length);
+    this.fetched = false;
+    for (const m of [this.frames, this.pictures]) {
+      if (!m) continue;
+      this.island.remove(m);
+      m.geometry.dispose();
+    }
+    const pos: number[] = [];
+    const nrm: number[] = [];
+    const dat: number[] = [];
+    const quads: number[] = [];
+    const uvs: number[] = [];
+    const slots: number[] = [];
+    const idx: number[] = [];
+    const names = Object.keys(RAMPS);
+    const cols = 4;
+    const rows = Math.ceil(g.slots.length / cols);
+    this.hung = this.list.map((p, k) => {
+      const slot = g.slots[k];
+      const c = Math.cos(slot[3]);
+      const s = Math.sin(slot[3]);
+      const w = Math.min(slot[4], slot[5] * p.aspect);
+      const h = w / p.aspect;
+      const at = (x: number, y: number, z: number) => [slot[0] + x * c + z * s, slot[1] + y, slot[2] - x * s + z * c];
+      const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, ramp: string, shade: number) => {
+        const face = (n: number[], a: number[], b: number[]) => {
+          const m = n.map((v, i) => [x, y, z][i] + (v * [sx, sy, sz][i]) / 2);
+          for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+            const q = m.map((o, i) => o + ((a[i] * u + b[i] * v) * [sx, sy, sz][i]) / 2);
+            pos.push(...at(q[0], q[1], q[2]));
+            nrm.push(n[0] * c + n[2] * s, n[1], -n[0] * s + n[2] * c);
+            dat.push(names.indexOf(ramp), shade, 2, 0);
+          }
+        };
+        face([0, 0, 1], [1, 0, 0], [0, 1, 0]);
+        face([1, 0, 0], [0, 0, -1], [0, 1, 0]);
+        face([-1, 0, 0], [0, 0, 1], [0, 1, 0]);
+        face([0, 1, 0], [1, 0, 0], [0, 0, -1]);
+        face([0, -1, 0], [1, 0, 0], [0, 0, 1]);
+      };
+      const rim = p.screen ? 0.09 : 0.08;
+      const mount = p.screen ? 0 : 0.07;
+      const W = w + mount * 2;
+      const H = h + mount * 2;
+      if (mount) box(0, 0, 0.04, W, H, 0.06, "letter", 178);
+      for (const d of [-1, 1]) {
+        box(0, (d * (H + rim)) / 2, 0.07, W + rim * 2, rim, 0.14, p.screen ? "iron" : "wood", d > 0 ? 176 : 118);
+        box((d * (W + rim)) / 2, 0, 0.07, rim, H, 0.14, p.screen ? "iron" : "wood", 142);
+      }
+      if (p.screen) {
+        // velvet, drawn back to either side
+        for (const d of [-1, 1])
+          for (let i = 0; i < 3; i++) box(d * (W / 2 + rim + 0.07 + i * 0.13), 0.02, 0.05 + (i % 2) * 0.05, 0.13, H + 0.3, 0.1, "red", i % 2 ? 128 : 92);
+        for (let i = 0; i < 9; i++) box((i / 8 - 0.5) * (W + 0.75), H / 2 + 0.19 - (i % 2) * 0.02, 0.12, (W + 0.75) / 8.2, 0.2, 0.14, "red", i % 2 ? 140 : 112);
+      } else {
+        // a brass label underneath
+        box(0, -H / 2 - rim - 0.07, 0.02, 0.3, 0.07, 0.03, "gold", 150);
+      }
+      const n = k * 4;
+      const u0 = (k % cols) / cols;
+      const v0 = 1 - (Math.floor(k / cols) + 1) / rows;
+      const e = 0.004;
+      for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        quads.push(...at((a - 0.5) * w, (b - 0.5) * h, 0.085));
+        uvs.push(u0 + (a ? 1 / cols - e : e), v0 + (b ? 1 / rows - e : e));
+        slots.push(k);
+      }
+      idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      return { slot, w, h };
+    });
+
+    const f = new THREE.BufferGeometry();
+    const scale = this.head.scale;
+    f.setAttribute("position", new THREE.BufferAttribute(new Int16Array(pos.map((v) => Math.round(v / scale))), 3));
+    f.setAttribute("normal", new THREE.BufferAttribute(new Int8Array(nrm.map((v) => Math.round(v * 127))), 3, true));
+    f.setAttribute("dat", new THREE.BufferAttribute(new Uint8Array(dat), 4));
+    this.wood ??= this.mat(S.solidVert, S.solidFrag);
+    this.frames = new THREE.Mesh(f, this.wood);
+    const q = new THREE.BufferGeometry();
+    q.setAttribute("position", new THREE.BufferAttribute(new Float32Array(quads), 3));
+    q.setAttribute("spot", new THREE.BufferAttribute(new Float32Array(uvs), 2));
+    q.setAttribute("slot", new THREE.BufferAttribute(new Float32Array(slots), 1));
+    q.setIndex(idx);
+    this.paper ??= this.mat(S.pictureVert, S.pictureFrag);
+    this.pictures = new THREE.Mesh(q, this.paper);
+    for (const m of [this.frames, this.pictures]) {
+      m.frustumCulled = false;
+      this.island.add(m);
+      this.disposables.push(m.geometry);
+    }
+
+    // until its picture arrives, each frame holds blank paper, and the screen the film's title
+    const sheet = (this.sheet ??= document.createElement("canvas"));
+    sheet.width = cols * 512;
+    sheet.height = rows * 512;
+    const ctx = sheet.getContext("2d")!;
+    this.list.forEach((p, k) => {
+      const [x, y] = [(k % cols) * 512, Math.floor(k / cols) * 512];
+      ctx.fillStyle = p.screen ? "#241b38" : "#f1e4c8";
+      ctx.fillRect(x, y, 512, 512);
+      if (!p.screen) return;
+      ctx.fillStyle = "#fff3d4";
+      ctx.font = "600 44px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.fillText(p.title, x + 256, y + 270, 460);
+    });
+    if (!this.u.uPictures.value) {
+      const t = new THREE.CanvasTexture(sheet);
+      t.colorSpace = THREE.NoColorSpace;
+      t.anisotropy = 4;
+      this.u.uPictures.value = t;
+      this.disposables.push(t);
+    }
+    (this.u.uPictures.value as THREE.Texture).needsUpdate = true;
+    // the page comes first: the pictures can follow a moment later
+    if (this.focus === 2) this.fetchPictures();
+    else window.setTimeout(() => this.fetchPictures(), 2500);
+    if (this.last) this.draw(0);
+  }
+
+  private fetchPictures() {
+    if (this.fetched || this.gone) return;
+    this.fetched = true;
+    const list = this.list;
+    list.forEach((p, k) => {
+      if (!p.src) return;
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (this.gone || this.list !== list) return;
+        const ctx = this.sheet!.getContext("2d")!;
+        ctx.imageSmoothingQuality = "high";
+        // fill the frame's shape, trimming whatever doesn't fit
+        const a = img.width / img.height;
+        const [sw, sh] = a > p.aspect ? [img.height * p.aspect, img.height] : [img.width, img.width / p.aspect];
+        ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, (k % 4) * 512, Math.floor(k / 4) * 512, 512, 512);
+        (this.u.uPictures.value as THREE.Texture).needsUpdate = true;
+        if (this.opts.reducedMotion) this.draw(0);
+      };
+      img.src = p.src;
+    });
   }
 
   /** Point at a season to lift it out of the rest. */
@@ -535,8 +798,9 @@ export class IslandScene {
     const p = this.pose;
     const still = this.opts.reducedMotion;
     const close = clamp(1 - p.dist / 150, 0, 1);
-    const az = p.az + this.lean.x * (0.16 - 0.06 * close) + (still ? 0 : Math.sin(this.t * 0.16) * 0.03);
-    const el = p.el - this.lean.y * 0.1;
+    const loose = 1 - this.steady;
+    const az = p.az + (this.lean.x * (0.16 - 0.06 * close) + (still ? 0 : Math.sin(this.t * 0.16) * 0.03)) * loose;
+    const el = p.el - this.lean.y * 0.1 * loose;
     const tgt = new THREE.Vector3(p.x, p.y, p.z);
     this.camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(p.dist).add(tgt);
     // "up" leans with the view, so it can pass straight over the top or underneath without snapping round
@@ -695,6 +959,8 @@ export class IslandScene {
       this.rise *= Math.exp(-dt * 2.4);
     }
     if (this.focus < 0 && this.flight.t >= 1 && this.moved) this.settle(dt);
+    const hold = this.focus === 2 && this.looking >= 0 ? 1 : 0;
+    this.steady = dt ? lerp(this.steady, hold, 1 - Math.exp(-dt * 5)) : hold;
     this.aim();
     // seasons rise when you point at them and step back when you don't
     const lift = u.uLift.value as THREE.Vector4;
@@ -705,7 +971,7 @@ export class IslandScene {
     u.uGust.value = this.gust;
     // it hovers, and drifts up out of the cloud when the page opens
     const calm = clamp(this.pose.dist / 90, 0.08, 1);
-    this.island.position.y = Math.sin(this.t * 0.55) * 0.55 * calm - this.rise * 16;
+    this.island.position.y = Math.sin(this.t * 0.55) * 0.55 * calm * (1 - this.steady) - this.rise * 16;
     this.island.updateMatrixWorld(true);
     if (this.shadowDirty) {
       (u.uShadowMat.value as THREE.Matrix4).copy(this.sunVP);
@@ -736,6 +1002,7 @@ export class IslandScene {
   }
 
   destroy() {
+    this.gone = true;
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     window.removeEventListener("resize", this.resize);

@@ -6,7 +6,9 @@ import type { IslandScene } from "@/components/island/scene";
 import { HEROES, HeroId } from "@/components/forest/heroes";
 import { EXPERIENCE_TOPICS } from "@/components/experience/ExperienceExplorer";
 import SeasonIcon from "@/components/nav/SeasonIcon";
+import Gallery, { hangings } from "@/components/site/Gallery";
 import TreePanel, { PanelState } from "@/components/site/TreePanel";
+import { PIECES } from "@/components/site/creative";
 import { GITHUB_URL, LINKEDIN_URL } from "@/components/site/content";
 import { GitHubIcon, LinkedInIcon, ResumeIcon } from "@/components/site/icons";
 import { RESUME_PDF, asset } from "@/components/site/journal";
@@ -51,6 +53,12 @@ export default function Home() {
   const [view, setView] = useState({ moved: false, zoomed: false });
   const [reducedMotion, setReducedMotion] = useState(false);
   const sceneRef = useRef<IslandScene | null>(null);
+  // the running island; "none" where it can't be drawn and the sections stand on their own
+  const [scene, setScene] = useState<IslandScene | "none" | null>(null);
+  /** keeps the gallery's buttons over its pictures */
+  const galleryTick = useRef<(() => void) | null>(null);
+  /** where to go once the open panel has folded away */
+  const next = useRef<PanelState | null>(null);
   const signs = useRef<(HTMLButtonElement | null)[]>([]);
   const links = useRef<(HTMLButtonElement | null)[]>([]);
   const returnFocus = useRef<HeroId | null>(null);
@@ -112,15 +120,18 @@ export default function Home() {
       }
       el.style.top = `${Math.round(y)}px`;
     });
+    galleryTick.current?.();
     const v = scene.view();
     setView((was) => (was.moved === v.moved && was.zoomed === v.zoomed ? was : v));
   }, []);
 
   const onScene = useCallback((scene: IslandScene | null) => {
     sceneRef.current = scene;
+    setScene(scene);
+    scene?.hang(hangings(PIECES.slice(0, scene.places)));
     // arriving on a link: start inside that season
     if (scene && awayRef.current) scene.fly(indexOf(awayRef.current), { instant: true });
-    if (scene && panelRef.current) scene.rest(true);
+    if (scene && panelRef.current && panelRef.current.id !== "creative") scene.rest(true);
   }, []);
 
   /** Fly in, then let the panel grow out of the placard. */
@@ -135,7 +146,7 @@ export default function Home() {
         if (awayRef.current !== next.id) return;
         setPanel(next);
         setHash(hashFor(next));
-        window.setTimeout(() => panelRef.current && sceneRef.current?.rest(true), 1200);
+        if (next.id !== "creative") window.setTimeout(() => panelRef.current && panelRef.current.id !== "creative" && sceneRef.current?.rest(true), 1200);
       };
       const scene = sceneRef.current;
       if (scene) scene.fly(indexOf(next.id), { instant, done: show });
@@ -178,13 +189,25 @@ export default function Home() {
     return el && sceneRef.current ? { rect: el.getBoundingClientRect(), tilt: 0 } : null;
   }, []);
 
-  const onLanding = useCallback(() => setLanding(true), []);
+  const onLanding = useCallback(() => {
+    // on the way to the gallery: set off as the panel folds away
+    if (next.current) visit(next.current);
+    else setLanding(true);
+  }, [visit]);
   const onClosed = useCallback(() => {
+    if (next.current) {
+      const to = next.current;
+      next.current = null;
+      setPanel(null);
+      // nothing folds when motion is reduced, so nothing has set off yet
+      if (awayRef.current !== to.id) visit(to);
+      return;
+    }
     setLanding(false);
     setPanel(null);
     setHash("");
     goHome();
-  }, [goHome]);
+  }, [goHome, visit]);
 
   // Back at the whole island, keyboard focus returns to where you left from.
   useEffect(() => {
@@ -264,6 +287,7 @@ export default function Home() {
       {/* drawn behind everything, but last in the tab order: its only control is the sound */}
       <IslandCanvas
         onScene={onScene}
+        onFail={() => setScene("none")}
         onFrame={onFrame}
         onHover={warmIndex}
         onPick={(i) => visit({ id: HEROES[i].id })}
@@ -272,16 +296,34 @@ export default function Home() {
         pointing={!!hot}
         moved={view.moved}
       />
-      {panel && (
+      {panel?.id === "creative" && scene && scene !== "none" && (
+        <Gallery
+          scene={scene}
+          tick={galleryTick}
+          closeSignal={closeSignal}
+          onChange={(id) => {
+            setPanel(null);
+            visit({ id });
+          }}
+          onClose={onClosed}
+        />
+      )}
+      {panel && (panel.id !== "creative" || scene === "none") && (
         <TreePanel
           state={panel}
           closeSignal={closeSignal}
           origin={origin}
           reducedMotion={reducedMotion}
-          onChange={(next) => {
-            if (next.id !== away) visit(next, false);
-            setPanel(next);
-            setHash(hashFor(next));
+          onChange={(to) => {
+            if (to.id === "creative" && scene && scene !== "none") {
+              // the gallery isn't a panel: fold this one away and walk over
+              next.current = to;
+              setCloseSignal((n) => n + 1);
+              return;
+            }
+            if (to.id !== away) visit(to, false);
+            setPanel(to);
+            setHash(hashFor(to));
           }}
           onLanding={onLanding}
           onClosed={onClosed}
